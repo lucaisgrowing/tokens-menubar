@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TokensBar (tokens-menubar) — macOS Menu Bar App for tokens.ci AI Token Usage</title>
+  <meta name="description" content="TokensBar (tokens-menubar) is an open-source, pure Swift macOS menu bar app for tokens.ci. Track live AI coding token usage, cost estimates, leaderboard rank, model breakdown, and contribution heatmap at a glance.">
+  <meta name="keywords" content="TokensBar, tokens-menubar, tokens.ci, tokscale, macOS menu bar, AI coding token usage, Claude Code, Codex, Swift, leaderboard">
+  <link rel="canonical" href="https://lucaisgrowing.github.io/tokens-menubar/">
+  <link rel="alternate" hreflang="en" href="https://lucaisgrowing.github.io/tokens-menubar/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://lucaisgrowing.github.io/tokens-menubar/zh.html">
+  <link rel="alternate" hreflang="x-default" href="https://lucaisgrowing.github.io/tokens-menubar/">
+  <link rel="icon" type="image/png" href="icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="TokensBar (tokens-menubar) — macOS Menu Bar App for tokens.ci">
+  <meta property="og:description" content="Your tokens.ci AI coding token usage, daily spend, 3-row leaderboard ladder, model breakdown, and heatmap in the macOS menu bar. Pure Swift, zero dependencies.">
+  <meta property="og:url" content="https://lucaisgrowing.github.io/tokens-menubar/">
+  <meta property="og:image" content="https://lucaisgrowing.github.io/tokens-menubar/menu.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="TokensBar (tokens-menubar) — macOS Menu Bar App for tokens.ci">
+  <meta name="twitter:description" content="Pure Swift macOS menu bar app for tokens.ci AI coding usage, costs, and leaderboard rank.">
+  <meta name="twitter:image" content="https://lucaisgrowing.github.io/tokens-menubar/menu.png">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "TokensBar",
+    "alternateName": "tokens-menubar",
+    "operatingSystem": "macOS 13+",
+    "applicationCategory": "DeveloperApplication",
+    "softwareVersion": "1.12.1",
+    "license": "https://opensource.org/licenses/MIT",
+    "url": "https://lucaisgrowing.github.io/tokens-menubar/",
+    "downloadUrl": "https://github.com/lucaisgrowing/tokens-menubar/releases/latest/download/TokensBar.app.zip",
+    "codeRepository": "https://github.com/lucaisgrowing/tokens-menubar",
+    "description": "An unofficial open-source macOS menu bar front end for tokens.ci showing live AI coding token usage, cost estimates, leaderboard ladder, model distribution, and annual contribution heatmap.",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
+  <style>
+    :root {
+      --bg: #f5f7f7;
+      --surface: #ffffff;
+      --surface-soft: rgba(46, 103, 107, 0.06);
+      --border: rgba(15, 28, 30, 0.09);
+      --text: #102022;
+      --muted: #52676a;
+      --accent: #2e676b;
+      --accent-bright: #388a84;
+      --accent-ink: #245357;
+      --shadow: 0 12px 32px rgba(16, 32, 34, 0.07);
+      --code-bg: #eef3f3;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0c1415;
+        --surface: #132022;
+        --surface-soft: rgba(84, 176, 162, 0.12);
+        --border: rgba(255, 255, 255, 0.10);
+        --text: #edf4f4;
+        --muted: #98aeb1;
+        --accent: #427e82;
+        --accent-bright: #54b0a2;
+        --accent-ink: #72ccc0;
+        --shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
+        --code-bg: #0f1a1c;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: var(--accent-ink); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 24px 20px 72px; }
+    nav {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; margin-bottom: 40px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; color: var(--text); }
+    .brand img { width: 32px; height: 32px; border-radius: 8px; }
+    .nav-links { display: flex; align-items: center; gap: 16px; font-size: 14px; font-weight: 500; }
+    .lang-pill {
+      padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--text); font-size: 13px;
+    }
+    .hero { text-align: center; max-width: 720px; margin: 0 auto 48px; }
+    .hero-icon { width: 92px; height: 92px; border-radius: 22px; box-shadow: var(--shadow); margin-bottom: 16px; }
+    h1 { font-size: clamp(32px, 5vw, 46px); line-height: 1.15; letter-spacing: -0.02em; margin: 0 0 14px; }
+    .subtitle { font-size: 18px; color: var(--muted); margin: 0 0 24px; }
+    .badges { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: 26px; }
+    .badge {
+      font-size: 12.5px; font-weight: 600; padding: 4px 11px; border-radius: 999px;
+      background: var(--surface-soft); color: var(--accent-ink); border: 1px solid var(--border);
+    }
+    .cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px; padding: 11px 20px;
+      border-radius: 10px; font-weight: 600; font-size: 15px; transition: transform .12s ease;
+    }
+    .btn:hover { text-decoration: none; transform: translateY(-1px); }
+    .btn-primary {
+      background: linear-gradient(180deg, var(--accent-bright), var(--accent));
+      color: #ffffff; box-shadow: 0 6px 18px rgba(46, 103, 107, 0.28);
+    }
+    .btn-secondary {
+      background: var(--surface); color: var(--text); border: 1px solid var(--border);
+    }
+    .showcase {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 20px; align-items: start; margin: 40px 0 56px;
+    }
+    .shot-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 18px;
+      padding: 18px; text-align: center; box-shadow: var(--shadow);
+    }
+    .shot-card img { max-width: 100%; height: auto; border-radius: 12px; display: block; margin: 0 auto; }
+    .shot-card figcaption { margin-top: 12px; font-size: 13.5px; color: var(--muted); }
+    h2 { font-size: 24px; letter-spacing: -0.01em; margin: 48px 0 18px; }
+    .grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+      padding: 18px 20px;
+    }
+    .card h3 { margin: 0 0 6px; font-size: 16px; }
+    .card p { margin: 0; font-size: 14px; color: var(--muted); }
+    pre {
+      background: var(--code-bg); border: 1px solid var(--border); border-radius: 12px;
+      padding: 16px 18px; overflow-x: auto; font-size: 13.5px; line-height: 1.55;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    .wide-shot { margin-top: 20px; }
+    footer {
+      margin-top: 64px; padding-top: 24px; border-top: 1px solid var(--border);
+      font-size: 13.5px; color: var(--muted); display: flex; flex-wrap: wrap;
+      justify-content: space-between; gap: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <nav>
+      <a class="brand" href="./">
+        <img src="icon.png" alt="TokensBar app icon">
+        <span>TokensBar</span>
+      </a>
+      <div class="nav-links">
+        <a href="https://github.com/lucaisgrowing/tokens-menubar">GitHub</a>
+        <a href="https://github.com/lucaisgrowing/tokens-menubar/releases/latest">Releases</a>
+        <a class="lang-pill" href="zh.html" hreflang="zh-Hans">简体中文</a>
+      </div>
+    </nav>
+
+    <header class="hero">
+      <img class="hero-icon" src="icon.png" alt="TokensBar macOS AppIcon">
+      <h1>TokensBar</h1>
+      <p class="subtitle">
+        Your <a href="https://tokens.ci">tokens.ci</a> AI coding token usage, daily spend, and leaderboard rank right in the macOS menu bar — no browser tab needed.
+      </p>
+      <div class="badges">
+        <span class="badge">Pure Swift · Zero Dependencies</span>
+        <span class="badge">Universal (arm64 + x86_64)</span>
+        <span class="badge">macOS 13+</span>
+        <span class="badge">English &amp; 简体中文</span>
+        <span class="badge">MIT License</span>
+      </div>
+      <div class="cta">
+        <a class="btn btn-primary" href="https://github.com/lucaisgrowing/tokens-menubar/releases/latest/download/TokensBar.app.zip">Download v1.12.1 (.zip)</a>
+        <a class="btn btn-secondary" href="https://github.com/lucaisgrowing/tokens-menubar">View Source on GitHub →</a>
+      </div>
+    </header>
+
+    <section class="showcase" aria-label="Screenshots">
+      <figure class="shot-card">
+        <img src="menu.png" width="360" alt="TokensBar macOS dropdown panel in light mode">
+        <figcaption>Elevated card panel in light mode with live 3-row leaderboard ladder</figcaption>
+      </figure>
+      <figure class="shot-card">
+        <img src="menu-dark.png" width="360" alt="TokensBar macOS dropdown panel in dark mode">
+        <figcaption>Native dark mode with animated 7-day pace bar &amp; today's model split</figcaption>
+      </figure>
+    </section>
+
+    <section>
+      <h2>Built for daily AI coding</h2>
+      <div class="grid">
+        <div class="card">
+          <h3>Live Mini-Leaderboard Ladder</h3>
+          <p>See the rival directly ahead (<code>+gap</code>), your highlighted rank, the trailing rival below (<code>−lead</code>), and a 1-click Today / All-time toggle.</p>
+        </div>
+        <div class="card">
+          <h3>All-Device &amp; Local Mac Telemetry</h3>
+          <p>Pairs your synced all-device <a href="https://tokens.ci">tokens.ci</a> totals with live local <code>tokens</code> CLI scans, UTC streaks, and prompt cache-hit ratios.</p>
+        </div>
+        <div class="card">
+          <h3>Model Donut &amp; 1-Year Heatmap</h3>
+          <p>Click any metric to inspect today's or lifetime per-model token/cost distribution, or explore a full-year daily activity contribution grid.</p>
+        </div>
+        <div class="card">
+          <h3>Private Account &amp; Polite Polling</h3>
+          <p>Optional <code>tkr_…</code> read tokens stored securely in macOS Keychain, ≥60s polling floor, HTTP 429 <code>Retry-After</code> backoff, and zero wasted leaderboard scans.</p>
+        </div>
+        <div class="card">
+          <h3>In-App Settings &amp; Daily Budget</h3>
+          <p>Customize menu-bar metrics (Tokens / Cost / Rank), set a daily USD spend threshold, and copy shareable stats cards directly to the clipboard.</p>
+        </div>
+        <div class="card">
+          <h3>Lightweight Native AppKit</h3>
+          <p>Compiled directly with <code>swiftc</code> with no Electron, no Xcode project, and no third-party dependencies — built to live quietly in your menu bar.</p>
+        </div>
+      </div>
+
+      <div class="showcase wide-shot">
+        <figure class="shot-card">
+          <img src="chart-today-tokens.png" width="360" alt="TokensBar model distribution donut chart">
+          <figcaption>Interactive model distribution by tokens or estimated cost</figcaption>
+        </figure>
+        <figure class="shot-card">
+          <img src="panel-actions.png" width="360" alt="TokensBar actions and settings page">
+          <figcaption>Grouped macOS-style Actions &amp; Settings page with live toggles</figcaption>
+        </figure>
+      </div>
+
+      <figure class="shot-card wide-shot">
+        <img src="contributions.png" width="748" alt="TokensBar annual contribution heatmap">
+        <figcaption>Full-year daily contribution heatmap by models, clients, or cost</figcaption>
+      </figure>
+    </section>
+
+    <section>
+      <h2>Quick Install</h2>
+      <p>Requires the <a href="https://github.com/missuo/tokens"><code>tokens</code></a> CLI installed and logged in:</p>
+      <pre><code>brew install owo-network/brew/tokens
+tokens login</code></pre>
+      <p>Download <a href="https://github.com/lucaisgrowing/tokens-menubar/releases/latest"><code>TokensBar.app.zip</code></a>, move <code>TokensBar.app</code> to <code>/Applications</code>, and launch (ad-hoc signed, not notarized):</p>
+      <pre><code>xattr -dr com.apple.quarantine /Applications/TokensBar.app
+open /Applications/TokensBar.app</code></pre>
+    </section>
+
+    <footer>
+      <div>
+        Unofficial macOS menu bar front end for <a href="https://tokens.ci">tokens.ci</a> ·
+        Credits to <a href="https://github.com/missuo/tokens">missuo/tokens</a> &amp; <a href="https://github.com/junhoyeo/tokscale">junhoyeo/tokscale</a>
+      </div>
+      <div>
+        <a href="https://github.com/lucaisgrowing/tokens-menubar">lucaisgrowing/tokens-menubar</a> · MIT
+      </div>
+    </footer>
+  </div>
+</body>
+</html>

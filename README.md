@@ -10,7 +10,7 @@
 <h1 align="center">TokensBar</h1>
 
 <p align="center">
-  Your <a href="https://tokens.ci">tokens.ci</a> token usage and leaderboard rank, in the macOS menu bar — no browser tab needed.
+  <strong>tokens-menubar</strong> — Your <a href="https://tokens.ci">tokens.ci</a> AI coding token usage and leaderboard rank, in the macOS menu bar — no browser tab needed. · <a href="https://lucaisgrowing.github.io/tokens-menubar/">Website</a>
 </p>
 
 <p align="center">

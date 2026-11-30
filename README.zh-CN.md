@@ -10,7 +10,7 @@
 <h1 align="center">TokensBar</h1>
 
 <p align="center">
-  在 macOS 菜单栏上看 <a href="https://tokens.ci">tokens.ci</a> 的 token 用量和排名，不用再开网页。
+  <strong>tokens-menubar</strong> — 在 macOS 菜单栏实时查看 <a href="https://tokens.ci">tokens.ci</a> 的 AI 编程 token 用量和排名，不用再开网页。 · <a href="https://lucaisgrowing.github.io/tokens-menubar/zh.html">项目主页</a>
 </p>
 
 <p align="center">

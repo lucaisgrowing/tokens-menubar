@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TokensBar (tokens-menubar) — tokens.ci 的 macOS 菜单栏工具</title>
+  <meta name="description" content="TokensBar（tokens-menubar）是一款纯 Swift 编写、零外部依赖的开源 macOS 菜单栏应用，让你无需打开浏览器即可实时查看 tokens.ci AI 编程 token 用量、估算费用、3 人梯队排行榜、模型分布环形图与年度贡献热力图。">
+  <meta name="keywords" content="TokensBar, tokens-menubar, tokens.ci, tokscale, macOS 菜单栏, AI 编程 token 统计, Claude Code, Codex, Swift">
+  <link rel="canonical" href="https://lucaisgrowing.github.io/tokens-menubar/zh.html">
+  <link rel="alternate" hreflang="en" href="https://lucaisgrowing.github.io/tokens-menubar/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://lucaisgrowing.github.io/tokens-menubar/zh.html">
+  <link rel="alternate" hreflang="x-default" href="https://lucaisgrowing.github.io/tokens-menubar/">
+  <link rel="icon" type="image/png" href="icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="TokensBar (tokens-menubar) — tokens.ci 的 macOS 菜单栏工具">
+  <meta property="og:description" content="在 macOS 菜单栏实时查看 tokens.ci 用量、花费、3 人梯队排行榜、模型分布与贡献热力图。纯 Swift，零外部依赖。">
+  <meta property="og:url" content="https://lucaisgrowing.github.io/tokens-menubar/zh.html">
+  <meta property="og:image" content="https://lucaisgrowing.github.io/tokens-menubar/zh/menu.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="TokensBar (tokens-menubar) — tokens.ci 的 macOS 菜单栏工具">
+  <meta name="twitter:description" content="纯 Swift 编写的 macOS 菜单栏应用，实时查看 tokens.ci AI 编程用量与排名。">
+  <meta name="twitter:image" content="https://lucaisgrowing.github.io/tokens-menubar/zh/menu.png">
+  <style>
+    :root {
+      --bg: #f5f7f7;
+      --surface: #ffffff;
+      --surface-soft: rgba(46, 103, 107, 0.06);
+      --border: rgba(15, 28, 30, 0.09);
+      --text: #102022;
+      --muted: #52676a;
+      --accent: #2e676b;
+      --accent-bright: #388a84;
+      --accent-ink: #245357;
+      --shadow: 0 12px 32px rgba(16, 32, 34, 0.07);
+      --code-bg: #eef3f3;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0c1415;
+        --surface: #132022;
+        --surface-soft: rgba(84, 176, 162, 0.12);
+        --border: rgba(255, 255, 255, 0.10);
+        --text: #edf4f4;
+        --muted: #98aeb1;
+        --accent: #427e82;
+        --accent-bright: #54b0a2;
+        --accent-ink: #72ccc0;
+        --shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
+        --code-bg: #0f1a1c;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "SF Pro Text", "Helvetica Neue", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: var(--accent-ink); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 24px 20px 72px; }
+    nav {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; margin-bottom: 40px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; color: var(--text); }
+    .brand img { width: 32px; height: 32px; border-radius: 8px; }
+    .nav-links { display: flex; align-items: center; gap: 16px; font-size: 14px; font-weight: 500; }
+    .lang-pill {
+      padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--text); font-size: 13px;
+    }
+    .hero { text-align: center; max-width: 720px; margin: 0 auto 48px; }
+    .hero-icon { width: 92px; height: 92px; border-radius: 22px; box-shadow: var(--shadow); margin-bottom: 16px; }
+    h1 { font-size: clamp(32px, 5vw, 46px); line-height: 1.15; letter-spacing: -0.02em; margin: 0 0 14px; }
+    .subtitle { font-size: 18px; color: var(--muted); margin: 0 0 24px; }
+    .badges { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: 26px; }
+    .badge {
+      font-size: 12.5px; font-weight: 600; padding: 4px 11px; border-radius: 999px;
+      background: var(--surface-soft); color: var(--accent-ink); border: 1px solid var(--border);
+    }
+    .cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px; padding: 11px 20px;
+      border-radius: 10px; font-weight: 600; font-size: 15px; transition: transform .12s ease;
+    }
+    .btn:hover { text-decoration: none; transform: translateY(-1px); }
+    .btn-primary {
+      background: linear-gradient(180deg, var(--accent-bright), var(--accent));
+      color: #ffffff; box-shadow: 0 6px 18px rgba(46, 103, 107, 0.28);
+    }
+    .btn-secondary {
+      background: var(--surface); color: var(--text); border: 1px solid var(--border);
+    }
+    .showcase {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 20px; align-items: start; margin: 40px 0 56px;
+    }
+    .shot-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 18px;
+      padding: 18px; text-align: center; box-shadow: var(--shadow);
+    }
+    .shot-card img { max-width: 100%; height: auto; border-radius: 12px; display: block; margin: 0 auto; }
+    .shot-card figcaption { margin-top: 12px; font-size: 13.5px; color: var(--muted); }
+    h2 { font-size: 24px; letter-spacing: -0.01em; margin: 48px 0 18px; }
+    .grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+      padding: 18px 20px;
+    }
+    .card h3 { margin: 0 0 6px; font-size: 16px; }
+    .card p { margin: 0; font-size: 14px; color: var(--muted); }
+    pre {
+      background: var(--code-bg); border: 1px solid var(--border); border-radius: 12px;
+      padding: 16px 18px; overflow-x: auto; font-size: 13.5px; line-height: 1.55;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    .wide-shot { margin-top: 20px; }
+    footer {
+      margin-top: 64px; padding-top: 24px; border-top: 1px solid var(--border);
+      font-size: 13.5px; color: var(--muted); display: flex; flex-wrap: wrap;
+      justify-content: space-between; gap: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <nav>
+      <a class="brand" href="zh.html">
+        <img src="icon.png" alt="TokensBar 应用图标">
+        <span>TokensBar</span>
+      </a>
+      <div class="nav-links">
+        <a href="https://github.com/lucaisgrowing/tokens-menubar">GitHub 仓库</a>
+        <a href="https://github.com/lucaisgrowing/tokens-menubar/releases/latest">下载发布版</a>
+        <a class="lang-pill" href="./" hreflang="en">English</a>
+      </div>
+    </nav>
+
+    <header class="hero">
+      <img class="hero-icon" src="icon.png" alt="TokensBar macOS 图标">
+      <h1>TokensBar</h1>
+      <p class="subtitle">
+        在 macOS 菜单栏实时查看 <a href="https://tokens.ci">tokens.ci</a> 的 AI 编程 token 用量、每日花费与榜单排名，不用再切回浏览器。
+      </p>
+      <div class="badges">
+        <span class="badge">纯 Swift · 零外部依赖</span>
+        <span class="badge">通用架构 (arm64 + x86_64)</span>
+        <span class="badge">macOS 13+</span>
+        <span class="badge">内置中英双语</span>
+        <span class="badge">MIT 开源</span>
+      </div>
+      <div class="cta">
+        <a class="btn btn-primary" href="https://github.com/lucaisgrowing/tokens-menubar/releases/latest/download/TokensBar.app.zip">下载 v1.12.1 (.zip)</a>
+        <a class="btn btn-secondary" href="https://github.com/lucaisgrowing/tokens-menubar">前往 GitHub 查看源码 →</a>
+      </div>
+    </header>
+
+    <section class="showcase" aria-label="界面预览">
+      <figure class="shot-card">
+        <img src="zh/menu.png" width="360" alt="TokensBar macOS 下拉面板（浅色）">
+        <figcaption>浅色立体卡片面板与 3 人实时梯队排行榜</figcaption>
+      </figure>
+      <figure class="shot-card">
+        <img src="zh/menu-dark.png" width="360" alt="TokensBar macOS 下拉面板（深色）">
+        <figcaption>原生深色模式、均值进度条动效与今日模型占比</figcaption>
+      </figure>
+    </section>
+
+    <section>
+      <h2>专为日常 AI 编程打造</h2>
+      <div class="grid">
+        <div class="card">
+          <h3>3 人实时梯队排行榜</h3>
+          <p>直观呈现「上一名（<code>+差距</code>）/ 你（高亮）/ 下一名（<code>−领先</code>）」，附带百分位徽章与一键切换今日榜 / 累计榜。</p>
+        </div>
+        <div class="card">
+          <h3>全设备同步 + 本机实时双口径</h3>
+          <p>同步展示 <a href="https://tokens.ci">tokens.ci</a> 全部设备已提交总量与本机 <code>tokens</code> CLI 实时扫描值，附带 UTC 连续活跃天数与提示词缓存命中率。</p>
+        </div>
+        <div class="card">
+          <h3>模型环形图与年度贡献热力图</h3>
+          <p>点击任意区块即可查看今日/累计模型 Token 与费用分布，或展开全年每日活动贡献热力图（支持按模型、客户端、金额切换）。</p>
+        </div>
+        <div class="card">
+          <h3>私密账号与克制轮询</h3>
+          <p>支持通过 macOS 钥匙串安全保存可选 <code>tkr_…</code> 读取令牌，强制 ≥60 秒轮询间隔、HTTP 429 <code>Retry-After</code> 退避并跳过无效榜单翻页。</p>
+        </div>
+        <div class="card">
+          <h3>可视化设置与每日预算预警</h3>
+          <p>在面板内直接自定义菜单栏显示项（Token / 费用 / 排名）、配置每日美元预算预警，并支持一键复制战绩卡图片或 Markdown。</p>
+        </div>
+        <div class="card">
+          <h3>轻量原生 AppKit</h3>
+          <p>仅用系统自带 <code>swiftc</code> 编译，无 Electron、无第三方库，低内存静驻菜单栏。</p>
+        </div>
+      </div>
+
+      <div class="showcase wide-shot">
+        <figure class="shot-card">
+          <img src="zh/chart-today-tokens.png" width="360" alt="TokensBar 今日模型分布环形图">
+          <figcaption>可交互的模型分布环形图（支持按 Token / 费用切换）</figcaption>
+        </figure>
+        <figure class="shot-card">
+          <img src="zh/panel-actions.png" width="360" alt="TokensBar 操作与设置页">
+          <figcaption>macOS 系统设置风格的操作与设置页</figcaption>
+        </figure>
+      </div>
+
+      <figure class="shot-card wide-shot">
+        <img src="zh/contributions.png" width="748" alt="TokensBar 年度每日贡献热力图">
+        <figcaption>全年每日活动热力图（支持模型、客户端、金额三视图）</figcaption>
+      </figure>
+    </section>
+
+    <section>
+      <h2>快速安装</h2>
+      <p>前提：先安装并登录 <a href="https://github.com/missuo/tokens"><code>tokens</code></a> CLI：</p>
+      <pre><code>brew install owo-network/brew/tokens
+tokens login</code></pre>
+      <p>下载 <a href="https://github.com/lucaisgrowing/tokens-menubar/releases/latest"><code>TokensBar.app.zip</code></a>，解压后移入 <code>/Applications</code> 并解除隔离标记（ad-hoc 签名，未公证）：</p>
+      <pre><code>xattr -dr com.apple.quarantine /Applications/TokensBar.app
+open /Applications/TokensBar.app</code></pre>
+    </section>
+
+    <footer>
+      <div>
+        <a href="https://tokens.ci">tokens.ci</a> 非官方 macOS 菜单栏前端 ·
+        致谢 <a href="https://github.com/missuo/tokens">missuo/tokens</a> 与 <a href="https://github.com/junhoyeo/tokscale">junhoyeo/tokscale</a>
+      </div>
+      <div>
+        <a href="https://github.com/lucaisgrowing/tokens-menubar">lucaisgrowing/tokens-menubar</a> · MIT
+      </div>
+    </footer>
+  </div>
+</body>
+</html>
