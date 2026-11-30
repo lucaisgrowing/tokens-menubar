@@ -1,5 +1,6 @@
 # Build output
 TokensBar.app/
+*.dmg
 build/
 *.o
 *.dSYM/

@@ -134,7 +134,7 @@ tokens login
 
 ## Install
 
-Download `TokensBar.app.zip` from [Releases](https://github.com/lucaisgrowing/tokens-menubar/releases), unzip, move it to `/Applications`, then clear the quarantine flag:
+Download **`TokensBar.dmg`** from [Releases](https://github.com/lucaisgrowing/tokens-menubar/releases/latest), open it and drag `TokensBar.app` into `Applications` (a `TokensBar.app.zip` archive is also provided for scripted installs and in-app updates), then clear the quarantine flag:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/TokensBar.app

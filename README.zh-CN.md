@@ -123,7 +123,7 @@ tokens login
 
 ## 安装
 
-去 [Releases](https://github.com/lucaisgrowing/tokens-menubar/releases) 下 `TokensBar.app.zip`，解压后拖进 `/Applications`，然后去掉隔离标记：
+去 [Releases](https://github.com/lucaisgrowing/tokens-menubar/releases/latest) 下载 **`TokensBar.dmg`**，双击打开后直接把 `TokensBar.app` 拖进右侧的 `Applications` 快捷文件夹（同时继续提供 `TokensBar.app.zip` 供脚本与应用内就地更新使用），然后去掉隔离标记：
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/TokensBar.app

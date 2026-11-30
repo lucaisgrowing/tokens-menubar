@@ -22,9 +22,9 @@ Universal binary (arm64 + x86_64), macOS 13+. This workflow runs the 126 pure-Sw
 
 ## Install / 安装
 
-Download `TokensBar.app.zip`, unzip and move `TokensBar.app` to `/Applications`. Requires the [`tokens`](https://github.com/missuo/tokens) CLI installed and logged in. Download the matching native CLI for your Mac architecture.
+Download **`TokensBar.dmg`**, double-click to open, and drag `TokensBar.app` into `Applications` (a `TokensBar.app.zip` archive is also attached for in-app self-updates). Requires the [`tokens`](https://github.com/missuo/tokens) CLI installed and logged in. Download the matching native CLI for your Mac architecture.
 
-下载 `TokensBar.app.zip`，解压后将 App 移到 `/Applications`；需要安装并登录 [`tokens`](https://github.com/missuo/tokens) CLI，CLI 架构应与 Mac 匹配。
+下载 **`TokensBar.dmg`**，双击打开后将 `TokensBar.app` 拖入右侧 `Applications` 快捷文件夹（同时附带 `TokensBar.app.zip` 供应用内就地更新使用）；需要安装并登录 [`tokens`](https://github.com/missuo/tokens) CLI，CLI 架构应与 Mac 匹配。
 
 This app is ad-hoc signed, not Developer ID signed or notarized. macOS may block opening an internet download. If you trust this release, use the opening exception in System Settings → Privacy & Security when available. Alternatively remove this app's quarantine flag only:
 

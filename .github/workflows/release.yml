@@ -45,7 +45,8 @@ jobs:
       - name: Package
         run: |
           ditto -c -k --keepParent TokensBar.app TokensBar.app.zip
-          shasum -a 256 TokensBar.app.zip > SHA256SUMS.txt
+          bash Tools/make-dmg.sh TokensBar.app TokensBar.dmg
+          shasum -a 256 TokensBar.dmg TokensBar.app.zip > SHA256SUMS.txt
           cp .github/release-notes.md notes.md
           printf '\n## SHA-256\n\n```text\n' >> notes.md
           cat SHA256SUMS.txt >> notes.md
@@ -54,6 +55,6 @@ jobs:
         run: |
           gh release create "$RELEASE_TAG" --verify-tag --draft \
             --title "TokensBar $RELEASE_TAG" --notes-file notes.md \
-            TokensBar.app.zip SHA256SUMS.txt
+            TokensBar.dmg TokensBar.app.zip SHA256SUMS.txt
       - name: Publish verified release
         run: gh release edit "$RELEASE_TAG" --draft=false --latest
