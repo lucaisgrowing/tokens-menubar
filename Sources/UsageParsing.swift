@@ -286,6 +286,41 @@ func budgetAlertThreshold(severity: Int, lastNotifiedSeverity: Int,
     return severity > lastNotifiedSeverity ? severity : nil
 }
 
+/// Condenses GitHub Release markdown notes into clean plain-text bullet lines
+/// for the in-app update confirmation sheet (stops before Build/Install/SHA sections).
+func summarizeReleaseNotes(_ markdown: String, maxLines: Int = 8) -> String {
+    var out: [String] = []
+    for raw in markdown.split(whereSeparator: \.isNewline) {
+        let trimmed = raw.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { continue }
+        if trimmed.hasPrefix("## ") {
+            let lower = trimmed.lowercased()
+            if lower.contains("build") || lower.contains("install") || lower.contains("sha-256") {
+                break
+            }
+            continue
+        }
+        if trimmed.hasPrefix("### ") || trimmed.hasPrefix("[") || trimmed.hasPrefix("```") {
+            continue
+        }
+        var line = trimmed
+        if line.hasPrefix("- ") || line.hasPrefix("* ") {
+            line = "• " + line.dropFirst(2)
+        }
+        line = line.replacingOccurrences(of: "**", with: "")
+            .replacingOccurrences(of: "`", with: "")
+        out.append(line)
+        if out.count >= maxLines { break }
+    }
+    return out.joined(separator: "\n")
+}
+
+/// Whether the running app bundle sits on a normal disk volume where in-place
+/// hot replacement is safe (excludes read-only mounted .dmg volumes).
+func canHotReplaceBundle(atPath path: String) -> Bool {
+    !path.isEmpty && !path.hasPrefix("/Volumes/")
+}
+
 struct CLIVersionParser {
     /// Extracts semantic version from `tokens --version` output like `tokens 27.4.1`.
     static func parse(_ raw: String) -> String? {

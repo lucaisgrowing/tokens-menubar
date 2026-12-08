@@ -1,35 +1,76 @@
-// Installs an update in place, so a new version does not mean a trip to the
-// browser, a download, an unzip, a drag into /Applications and an xattr command.
-//
-// The download and the checks happen in-process; the swap itself is handed to a
-// short shell script that outlives us, because a running app cannot reliably
-// replace its own bundle while its pages are still mapped.
+// Installs an update in place with live download progress, SHA-256 verification,
+// optional macOS administrator elevation for read-only /Applications directories,
+// and automatic hot relaunch.
 
 import AppKit
 import CryptoKit
 import Foundation
 
+private final class DownloadBridge: NSObject, URLSessionDownloadDelegate {
+    let onProgress: (Double) -> Void
+    let onFinish: (URL?, URLResponse?, Error?) -> Void
+    private var lastReported: Double = -1
+    private var completed = false
+
+    init(onProgress: @escaping (Double) -> Void,
+         onFinish: @escaping (URL?, URLResponse?, Error?) -> Void) {
+        self.onProgress = onProgress
+        self.onFinish = onFinish
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
+                    totalBytesExpectedToWrite: Int64) {
+        guard totalBytesExpectedToWrite > 0 else { return }
+        let fraction = min(1.0, max(0.0, Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)))
+        if fraction - lastReported >= 0.02 || fraction >= 1.0 {
+            lastReported = fraction
+            DispatchQueue.main.async { self.onProgress(fraction) }
+        }
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didFinishDownloadingTo location: URL) {
+        // Copy out immediately because URLSession deletes `location` once this delegate returns.
+        let fm = FileManager.default
+        let staged = fm.temporaryDirectory
+            .appendingPathComponent("tokensbar-dl-\(UUID().uuidString).zip")
+        do {
+            try fm.moveItem(at: location, to: staged)
+            completed = true
+            onFinish(staged, downloadTask.response, nil)
+        } catch {
+            completed = true
+            onFinish(nil, downloadTask.response, error)
+        }
+        session.finishTasksAndInvalidate()
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard !completed, let error else { return }
+        completed = true
+        onFinish(nil, task.response, error)
+        session.finishTasksAndInvalidate()
+    }
+}
+
 enum Installer {
-    private static let session: URLSession = {
+    private static let checkSession: URLSession = {
         let cfg = URLSessionConfiguration.ephemeral
-        cfg.timeoutIntervalForRequest = 30
-        cfg.timeoutIntervalForResource = 150
+        cfg.timeoutIntervalForRequest = 20
+        cfg.timeoutIntervalForResource = 30
         return URLSession(configuration: cfg)
     }()
 
     enum Failure: LocalizedError {
-        /// The bundle's directory is not writable — /Applications is root:admin,
-        /// so a standard account cannot swap the app there.
         case readOnly(String)
         case download
         case checksum
         case unpack
-        /// Local filesystem or spawn trouble on our side, not the download's.
         case setup
-        /// The zip did not contain a bundle where one was expected.
         case contents
-        /// What arrived is not the version the check advertised.
         case version(String)
+        case cancelled
 
         var errorDescription: String? {
             switch self {
@@ -40,51 +81,61 @@ enum Installer {
             case .setup: return t("install.setup")
             case .contents: return t("install.contents")
             case .version(let got): return t("install.version", got)
+            case .cancelled: return t("install.cancelled")
             }
         }
     }
 
     static var target: URL { Bundle.main.bundleURL }
 
-    static var canReplace: Bool {
-        FileManager.default.isWritableFile(atPath: target.deletingLastPathComponent().path)
+    static var needsElevation: Bool {
+        !FileManager.default.isWritableFile(atPath: target.deletingLastPathComponent().path)
     }
 
-    /// Downloads, unpacks and verifies the release, then leaves a detached script
-    /// waiting on this process to exit before it swaps the bundle and relaunches.
-    /// On success the caller must terminate — nothing else will trigger the swap.
+    static var canReplace: Bool {
+        canHotReplaceBundle(atPath: target.path)
+    }
+
+    /// Downloads, verifies and stages the release with live progress, then spawns
+    /// a detached swap script waiting on this PID to exit before replacing & relaunching.
     static func install(asset: URL, checksumAsset: URL? = nil, expecting version: String,
+                        onProgress: @escaping (Double) -> Void = { _ in },
                         done: @escaping (Failure?) -> Void) {
         let fm = FileManager.default
         func finish(_ f: Failure?) { DispatchQueue.main.async { done(f) } }
         guard canReplace else {
             return finish(.readOnly(target.deletingLastPathComponent().path))
         }
-        var req = URLRequest(url: asset)
-        req.timeoutInterval = 120
-        req.setValue("TokensBar/\(Updates.currentVersion)", forHTTPHeaderField: "User-Agent")
-        // A download task, not `data`: the zip goes straight to disk instead of
-        // through memory, and URLSession follows GitHub's redirect to its CDN.
-        session.downloadTask(with: req) { tmp, resp, _ in
-            guard let tmp, (resp as? HTTPURLResponse)?.statusCode == 200 else {
+
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = 30
+        cfg.timeoutIntervalForResource = 180
+        let bridge = DownloadBridge(onProgress: onProgress) { stagedZip, resp, error in
+            guard error == nil, let stagedZip,
+                  (resp as? HTTPURLResponse)?.statusCode == 200 else {
+                if let stagedZip { try? fm.removeItem(at: stagedZip) }
                 return finish(.download)
             }
-            // A replacement directory sits on the same volume as the target, so
-            // moving the new bundle into place is a rename and not a slow copy
-            // that could be interrupted half-written.
-            guard let work = try? fm.url(for: .itemReplacementDirectory, in: .userDomainMask,
-                                         appropriateFor: target, create: true)
-            else { return finish(.setup) }
+            let work = fm.temporaryDirectory
+                .appendingPathComponent("tokensbar-update-\(ProcessInfo.processInfo.processIdentifier)-\(UUID().uuidString)")
+            do {
+                try fm.createDirectory(at: work, withIntermediateDirectories: true)
+            } catch {
+                try? fm.removeItem(at: stagedZip)
+                return finish(.setup)
+            }
             let zip = work.appendingPathComponent("TokensBar.app.zip")
-            guard (try? fm.moveItem(at: tmp, to: zip)) != nil else { return finish(.setup) }
+            guard (try? fm.moveItem(at: stagedZip, to: zip)) != nil else {
+                try? fm.removeItem(at: stagedZip)
+                try? fm.removeItem(at: work)
+                return finish(.setup)
+            }
 
             let proceed: (Failure?) -> Void = { checkFailure in
                 if let checkFailure {
                     try? fm.removeItem(at: work)
                     return finish(checkFailure)
                 }
-                // ditto, to match the `ditto -c -k --keepParent` the release is packed
-                // with: it round-trips bundle metadata that unzip does not.
                 guard run("/usr/bin/ditto", ["-x", "-k", zip.path, work.path]) == 0 else {
                     try? fm.removeItem(at: work)
                     return finish(.unpack)
@@ -98,23 +149,39 @@ enum Installer {
                     try? fm.removeItem(at: work)
                     return finish(.contents)
                 }
-                // The download has to be the version the check advertised. Without this
-                // the app would happily install whatever arrived under that URL.
                 let got = plist["CFBundleShortVersionString"] as? String ?? "?"
-                guard got == version.trimmingCharacters(in: CharacterSet(charactersIn: "vV "))
-                else {
+                guard got == version.trimmingCharacters(in: CharacterSet(charactersIn: "vV ")) else {
                     try? fm.removeItem(at: work)
                     return finish(.version(got))
                 }
 
-                guard let script = writeSwapScript(new: new, work: work) else {
+                let elevated = needsElevation
+                guard let script = writeSwapScript(new: new, work: work, elevated: elevated) else {
                     try? fm.removeItem(at: work)
                     return finish(.setup)
                 }
+
+                if elevated {
+                    let shellCmd = "nohup /bin/sh \(shq(script.path)) >/dev/null 2>&1 &"
+                    let status = run("/usr/bin/osascript", [
+                        "-e", "on run argv",
+                        "-e", "do shell script (item 1 of argv) with administrator privileges",
+                        "-e", "end run",
+                        shellCmd,
+                    ])
+                    guard status == 0 else {
+                        try? fm.removeItem(at: script)
+                        try? fm.removeItem(at: work)
+                        return finish(.cancelled)
+                    }
+                    return finish(nil)
+                }
+
                 let helper = Process()
                 helper.executableURL = URL(fileURLWithPath: "/bin/sh")
                 helper.arguments = [script.path]
                 guard (try? helper.run()) != nil else {
+                    try? fm.removeItem(at: script)
                     try? fm.removeItem(at: work)
                     return finish(.setup)
                 }
@@ -123,7 +190,12 @@ enum Installer {
 
             guard let checksumAsset else { return proceed(nil) }
             verifyChecksum(zip: zip, checksumURL: checksumAsset, done: proceed)
-        }.resume()
+        }
+        let session = URLSession(configuration: cfg, delegate: bridge, delegateQueue: nil)
+        var req = URLRequest(url: asset)
+        req.timeoutInterval = 120
+        req.setValue("TokensBar/\(Updates.currentVersion)", forHTTPHeaderField: "User-Agent")
+        session.downloadTask(with: req).resume()
     }
 
     private static func verifyChecksum(zip: URL, checksumURL: URL,
@@ -131,7 +203,7 @@ enum Installer {
         var req = URLRequest(url: checksumURL)
         req.timeoutInterval = 20
         req.setValue("TokensBar/\(Updates.currentVersion)", forHTTPHeaderField: "User-Agent")
-        session.dataTask(with: req) { data, resp, _ in
+        checkSession.dataTask(with: req) { data, resp, _ in
             guard let data, (resp as? HTTPURLResponse)?.statusCode == 200,
                   let text = String(data: data, encoding: .utf8),
                   let expected = SHA256SumsParser.expectedHash(for: "TokensBar.app.zip", in: text),
@@ -142,15 +214,20 @@ enum Installer {
         }.resume()
     }
 
-    /// The swap, as a script that outlives us: wait for the process to go, rename
-    /// the new bundle in, roll the old one back if that fails, then relaunch.
-    ///
-    /// It lives outside the work directory it deletes — a shell reads its script
-    /// incrementally, so a script that removes itself mid-run is asking for it.
-    private static func writeSwapScript(new: URL, work: URL) -> URL? {
+    private static func writeSwapScript(new: URL, work: URL, elevated: Bool) -> URL? {
         let pid = ProcessInfo.processInfo.processIdentifier
         let script = URL(fileURLWithPath: NSTemporaryDirectory())
             .appendingPathComponent("tokensbar-swap-\(pid).sh")
+        let relaunch = elevated
+            ? """
+            console_user="$(stat -f%Su /dev/console 2>/dev/null || echo "")"
+            if [ -n "$console_user" ] && [ "$console_user" != "root" ]; then
+              sudo -u "$console_user" open "$target"
+            else
+              open "$target"
+            fi
+            """
+            : "open \"$target\""
         let body = """
         #!/bin/sh
         set -u
@@ -159,8 +236,6 @@ enum Installer {
         new=\(shq(new.path))
         work=\(shq(work.path))
 
-        # Wait for the old app to exit; its bundle cannot be replaced from under
-        # it. Cap the wait at 30s rather than hanging around forever.
         i=0
         while kill -0 "$pid" 2>/dev/null && [ $i -lt 300 ]; do
           sleep 0.1
@@ -169,16 +244,14 @@ enum Installer {
 
         rm -rf "$target.old"
         mv "$target" "$target.old" || exit 1
-        if ! mv "$new" "$target"; then
-          # Put the old one back rather than leaving the user with no app at all.
+        if ! /usr/bin/ditto "$new" "$target"; then
+          rm -rf "$target"
           mv "$target.old" "$target"
           exit 1
         fi
         rm -rf "$target.old"
-        # URLSession does not set the quarantine flag the way a browser does, but
-        # clearing it costs nothing and is the step people trip over by hand.
         xattr -dr com.apple.quarantine "$target" 2>/dev/null
-        open "$target"
+        \(relaunch)
         rm -rf "$work"
         rm -f "$0"
         """
@@ -188,8 +261,6 @@ enum Installer {
         return script
     }
 
-    /// Single-quoted for the shell, with embedded quotes closed and reopened —
-    /// these paths come from the filesystem, not from us.
     private static func shq(_ s: String) -> String {
         "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }

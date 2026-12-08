@@ -12,6 +12,8 @@ struct UpdateInfo {
     let asset: URL?
     /// Optional SHA256SUMS.txt asset published alongside the zip.
     let checksumAsset: URL?
+    /// Release notes markdown body from GitHub Releases.
+    let notes: String
     let isNewer: Bool
 }
 
@@ -66,9 +68,10 @@ enum Updates {
                 .first { $0["name"] as? String == "SHA256SUMS.txt" }
                 .flatMap { $0["browser_download_url"] as? String }
                 .flatMap(URL.init(string:))
+            let notes = (o["body"] as? String) ?? ""
             let current = currentVersion
             let info = UpdateInfo(latest: tag, current: current, url: page, asset: asset,
-                                  checksumAsset: checksumAsset,
+                                  checksumAsset: checksumAsset, notes: notes,
                                   isNewer: isNewer(tag, than: current))
             queue.async { done(info) }
         }.resume()

@@ -156,6 +156,9 @@ struct PanelData {
     var loginEnabled = false
     var updateTitle = ""
     var updateWaiting = false
+    var updateLatest: String?
+    /// 0…1 while downloading a release in place; nil when idle.
+    var updateProgress: Double?
     var canSubmit = true
 
     /// How far today's spend is over the budget: 0 = under or off, 1 = past it,
@@ -277,6 +280,7 @@ private struct PanelLayout {
     var refreshBtn = NSRect.zero
     var history = NSRect.zero
     var gear = NSRect.zero
+    var updateBanner = NSRect.zero
     var hero = NSRect.zero
     var heroSub = NSRect.zero
     var heroValue = NSRect.zero
@@ -663,6 +667,7 @@ final class PanelView: NSView {
     private var hasBoard: Bool { true }
     private var hasWeekBars: Bool { !data.compactMode }
     private var hasHeroMix: Bool { !data.compactMode && data.todayIsServer && data.todayComposition != nil }
+    private var hasUpdateBanner: Bool { data.updateWaiting || data.updateProgress != nil }
 
     /// Only a submit outcome earns the badge. A background notice — an update
     /// check, say — stays on the timestamp line as plain grey text, which is where
@@ -695,6 +700,11 @@ final class PanelView: NSView {
         l.refreshBtn = NSRect(x: l.history.minX - 31, y: y - 2, width: 26, height: 26)
         l.title = NSRect(x: pad, y: y, width: l.refreshBtn.minX - pad - 8, height: 22)
         y += 32
+
+        if hasUpdateBanner {
+            l.updateBanner = NSRect(x: pad, y: y, width: inner, height: 30)
+            y = l.updateBanner.maxY + 8
+        }
 
         // Hero Telemetry Card
         let heroTop = y
@@ -861,6 +871,9 @@ final class PanelView: NSView {
         add(l.refreshBtn, .refresh, grow: false)
         add(l.history, .history, grow: false)
         add(l.gear, .menuPage, grow: false)
+        if hasUpdateBanner && data.updateProgress == nil {
+            add(l.updateBanner, .updates, grow: false)
+        }
         add(l.hero, .chart(.today), grow: false)
         if hasBoard && l.boardSwitch != .zero {
             add(l.boardSwitch, .setRank(secondaryMode), grow: false)
@@ -951,6 +964,7 @@ final class PanelView: NSView {
         case .toggleDimension: return t("hint.toggleDimension")
         case .setRank: return t("hint.switchBoard")
         case .readToken: return t("hint.fixReadToken")
+        case .updates: return t("update.hintBanner")
         case .submit: return t("hint.submit")
         default: return t("panel.hint")
         }
@@ -964,6 +978,7 @@ final class PanelView: NSView {
         let accent = tokensAccent
 
         drawHeader(l)
+        if hasUpdateBanner { drawUpdateBanner(l, accent: accent) }
         drawHero(l)
         drawProgressCard(l, accent: accent)
         drawCards(l)
@@ -1004,6 +1019,54 @@ final class PanelView: NSView {
             stroke(rect, radius: 7, colour: panelBorder, width: 0.75)
             icon(sym, in: rect, size: 12,
                  colour: spin ? tokensAccentInk : (isHov ? .labelColor : .secondaryLabelColor))
+            if rect == l.gear && data.updateWaiting && data.updateProgress == nil {
+                fill(NSRect(x: rect.maxX - 6.5, y: rect.minY + 1.5, width: 6, height: 6),
+                     radius: 3, colour: tokensAccentBright)
+            }
+        }
+    }
+
+    private func drawUpdateBanner(_ l: PanelLayout, accent: NSColor) {
+        let r = l.updateBanner
+        let isHov = hoveredRect == r
+        fill(r, radius: 9, colour: accent.withAlphaComponent(isHov ? 0.19 : 0.13))
+        if let prog = data.updateProgress {
+            let fillW = max(10, r.width * CGFloat(min(1, max(0, prog))))
+            let barR = NSRect(x: r.minX, y: r.minY, width: fillW, height: r.height)
+            if let cg = NSGraphicsContext.current?.cgContext {
+                cg.saveGState()
+                NSBezierPath(roundedRect: r, xRadius: 9, yRadius: 9).addClip()
+                fillGradient(barR, radius: 0,
+                             from: tokensAccentBright.withAlphaComponent(0.32),
+                             to: accent.withAlphaComponent(0.24), angle: 0)
+                cg.restoreGState()
+            }
+        }
+        stroke(r, radius: 9, colour: accent.withAlphaComponent(isHov ? 0.55 : 0.36), width: 0.75)
+
+        icon("arrow.down.circle.fill",
+             in: NSRect(x: r.minX + 9, y: r.midY - 7, width: 14, height: 14),
+             size: 12, colour: tokensAccentInk)
+
+        let ver = data.updateLatest ?? ""
+        if let prog = data.updateProgress {
+            let pct = Int((prog * 100).rounded())
+            let label = prog >= 1.0 ? t("update.installing", ver)
+                                    : t("update.downloadingPct", ver, pct)
+            text(label, in: NSRect(x: r.minX + 28, y: r.midY - 7.5, width: r.width - 38, height: 15),
+                 font: .monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold),
+                 colour: tokensAccentInk)
+        } else {
+            let btnTitle = t("update.bannerButton")
+            let btnFont = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
+            let btnW = max(48, ceil(measure(btnTitle, font: btnFont).width) + 16)
+            let btn = NSRect(x: r.maxX - btnW - 6, y: r.midY - 9.5, width: btnW, height: 19)
+            fillGradient(btn, radius: 9.5, from: tokensAccentBright, to: accent, angle: 90)
+            text(btnTitle, in: NSRect(x: btn.minX, y: btn.minY + 2.5, width: btnW, height: 14),
+                 font: btnFont, colour: onAccent(accent), align: .center)
+            text(t("update.bannerReady", ver),
+                 in: NSRect(x: r.minX + 28, y: r.midY - 7.5, width: btn.minX - r.minX - 34, height: 15),
+                 font: .systemFont(ofSize: 11.5, weight: .semibold), colour: tokensAccentInk)
         }
     }
 

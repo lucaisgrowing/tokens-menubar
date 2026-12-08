@@ -23,14 +23,12 @@
 
 Plain Swift, compiled with `swiftc`. No Xcode project, no dependencies beyond system frameworks.
 
-## What's new in 1.13.0
+## What's new in 1.13.1
 
-- **Unified Popover UI & Teal Heatmap**: Elevated card containers and custom teal pill controls across the Chart & Contributions popovers, proportional legend bars, ocean-teal → emerald-mint heatmap palette, and a redesigned obsidian-teal Share Card.
-- **Models / Tools Breakdown, Token Mix & Weekly Trend**: 1-click `Models | Tools` toggle (Claude Code, Codex, Antigravity, etc.), hero Input / Output / Cache / Reasoning composition strip, and 7-day week-over-week trend badges.
-- **Icon-Only Menu Bar, Budget Ring & Alerts**: Turn off all text metrics for notched displays, view a live circular budget progress ring around the menu-bar icon, and receive daily macOS notifications at 100% / 150% budget.
-- **Compact Mode, Shortcuts & Retina `.dmg`**: Compact Panel toggle for 13"/14" screens, `1m / 5m / 10m` Auto Refresh pills, header Refresh button, panel shortcuts (`Esc`, `⌘R`, `⌘S`, `Tab`, `⌘,`), optional global `⌥⇧T` shortcut, and a bespoke drag-to-Applications **`TokensBar.dmg`** installer.
+- **Seamless In-App Hot Updates**: Inline update banner with live download progress bar directly in the main panel, scrollable release-notes preview before restarting, and native macOS administrator elevation when `/Applications` is read-only.
+- **1.13.0 Highlights**: Unified elevated card popovers & ocean-teal heatmap, redesigned obsidian-teal Share Card, `Models | Tools` switcher, Input / Output / Cache / Reasoning strip, 7-day WoW trend pill, icon-only mode & budget ring, daily budget alerts, Compact mode, `⌥⇧T` global shortcut, and Retina **`TokensBar.dmg`** installer.
 
-[Download v1.13.0](https://github.com/lucaisgrowing/tokens-menubar/releases/tag/v1.13.0) · [Full changelog](CHANGELOG.md)
+[Download v1.13.1](https://github.com/lucaisgrowing/tokens-menubar/releases/tag/v1.13.1) · [Full changelog](CHANGELOG.md)
 
 The README images below are 2× native AppKit offscreen renders of **TokensBar 1.12.0** on macOS, using synthetic `demo-user` API/CLI data—not a real account or Linux mockup. The diagnostic renderer uses a fixed backing surface in place of the live popover material. English and Chinese images are rendered separately. [Reproduction and verification](docs/SCREENSHOTS.md).
 
@@ -166,7 +164,7 @@ For private accounts, create a **read token** in tokens.ci Settings, then choose
 
 ### Offline checks
 
-Run `Tests/run.sh` with Swift installed. This tests the actual Foundation parser/formatting/error helpers; it needs neither a CLI login nor a live API. The v1.13.0 macOS release workflow passes those 135 checks plus 10 native light/dark accent and contrast checks with a blue system preference, universal AppKit/Carbon/Security compilation, bundle metadata checks and ad-hoc signature verification. The separate README snapshot workflow renders the published binary on macOS with synthetic local data. Neither replaces interactive UI, Keychain, private-account or real-CLI testing; those checks remain manual. Use `./build.sh --universal` and `--panel-probe` when checking changes on a Mac.
+Run `Tests/run.sh` with Swift installed. This tests the actual Foundation parser/formatting/error helpers; it needs neither a CLI login nor a live API. The v1.13.1 macOS release workflow passes those 140 checks plus 10 native light/dark accent and contrast checks with a blue system preference, universal AppKit/Carbon/Security compilation, bundle metadata checks and ad-hoc signature verification. The separate README snapshot workflow renders the published binary on macOS with synthetic local data. Neither replaces interactive UI, Keychain, private-account or real-CLI testing; those checks remain manual. Use `./build.sh --universal` and `--panel-probe` when checking changes on a Mac.
 
 ## Configuration
 

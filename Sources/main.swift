@@ -1253,6 +1253,7 @@ final class Controller: NSObject, NSMenuDelegate {
     /// Set from the moment the download starts until the app is replaced, so the
     /// menu item cannot start a second install over the top of the first.
     private var installing = false
+    private var updateProgress: Double?
     private var lastServerAttempt: Date?
     private var lastServerSuccess: Date?
     private var serverLoading = false
@@ -1734,6 +1735,8 @@ final class Controller: NSObject, NSMenuDelegate {
         data.loginEnabled = LoginItem.isEnabled
         data.updateTitle = updateItemTitle()
         data.updateWaiting = update?.isNewer == true
+        data.updateLatest = update?.latest
+        data.updateProgress = updateProgress
         data.canSubmit = CLI.binary() != nil
         data.cliVersion = cliVersion
         data.cliLatestVersion = (cliUpdate?.isNewer == true) ? cliUpdate?.latest : nil
@@ -2187,7 +2190,12 @@ final class Controller: NSObject, NSMenuDelegate {
     }
 
     private func updateItemTitle() -> String {
-        if installing { return t("update.installing", update?.latest ?? "") }
+        if installing {
+            if let p = updateProgress, p < 1.0 {
+                return t("update.downloadingPct", update?.latest ?? "", Int((p * 100).rounded()))
+            }
+            return t("update.installing", update?.latest ?? "")
+        }
         if checkingUpdate { return t("update.checking") }
         if let u = update, u.isNewer { return t("update.openPage", u.latest) }
         return t("action.checkUpdates")
@@ -2406,24 +2414,52 @@ final class Controller: NSObject, NSMenuDelegate {
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = t("update.confirmTitle", info.latest)
-        alert.informativeText = t("update.confirmBody", Installer.target.path)
+        alert.informativeText = t(Installer.needsElevation ? "update.confirmBodyAdmin" : "update.confirmBody",
+                                  Installer.target.path)
+        let summary = summarizeReleaseNotes(info.notes)
+        if !summary.isEmpty {
+            let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 340, height: 130))
+            scroll.hasVerticalScroller = true
+            scroll.borderType = .bezelBorder
+            let tv = NSTextView(frame: scroll.bounds)
+            tv.isEditable = false
+            tv.isSelectable = true
+            tv.drawsBackground = true
+            tv.textContainerInset = NSSize(width: 6, height: 6)
+            tv.font = NSFont.systemFont(ofSize: 11.5)
+            tv.textColor = .labelColor
+            tv.string = summary
+            scroll.documentView = tv
+            alert.accessoryView = scroll
+        }
         alert.addButton(withTitle: t("update.confirmGo"))
         alert.addButton(withTitle: t("update.cancel"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
 
         installing = true
+        updateProgress = 0.02
         note(t("update.downloading", info.latest), kind: .info)
         render()
-        Installer.install(asset: asset, checksumAsset: info.checksumAsset, expecting: info.latest) { [weak self] failure in
+        if !DropdownPanel.shared.isShown {
+            DropdownPanel.shared.show(panelData, from: statusItem.button)
+        }
+        Installer.install(asset: asset, checksumAsset: info.checksumAsset, expecting: info.latest,
+                          onProgress: { [weak self] frac in
+                              guard let self, self.installing else { return }
+                              self.updateProgress = frac
+                              self.render()
+                          }) { [weak self] failure in
             guard let self else { return }
             if let failure {
                 self.installing = false
+                self.updateProgress = nil
                 self.note(t("update.installFailed", failure.localizedDescription), kind: .failure)
                 self.render()
                 self.clearTransient(after: 30)
                 return
             }
             // The script is already waiting on this pid; quitting is what starts it.
+            self.updateProgress = 1.0
             self.note(t("update.installing", info.latest), kind: .info)
             self.render()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { NSApp.terminate(nil) }

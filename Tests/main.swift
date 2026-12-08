@@ -174,6 +174,24 @@ expect(budgetAlertThreshold(severity: 1, lastNotifiedSeverity: 1, todayKey: "202
 expect(budgetAlertThreshold(severity: 2, lastNotifiedSeverity: 1, todayKey: "2026-12-08", lastNotifiedDay: "2026-12-08") == 2, "escalation to 150% fires")
 expect(budgetAlertThreshold(severity: 1, lastNotifiedSeverity: 2, todayKey: "2026-12-09", lastNotifiedDay: "2026-12-08") == 1, "new UTC day resets alert")
 
+// Release notes summary & hot-replace bundle path gating.
+let rawNotes = """
+## TokensBar 1.13.1
+
+### Highlights
+- **Hot update banner**: One-click in-panel update with live progress.
+- **Release notes**: Shows what changed before restarting.
+
+## Build and verification
+Universal binary.
+"""
+let summarized = summarizeReleaseNotes(rawNotes)
+expect(summarized.contains("• Hot update banner:") && summarized.contains("• Release notes:"), "release notes cleaned into bullets")
+expect(!summarized.contains("Universal binary"), "stops before Build/Install boilerplate")
+expect(canHotReplaceBundle(atPath: "/Applications/TokensBar.app"), "allows hot replace in /Applications")
+expect(canHotReplaceBundle(atPath: "/Users/me/tokens-menubar/TokensBar.app"), "allows hot replace in user folder")
+expect(!canHotReplaceBundle(atPath: "/Volumes/TokensBar/TokensBar.app"), "blocks hot replace on mounted DMG volume")
+
 // SHA256SUMS.txt parser.
 let sampleHash = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"
 let sums = "\(sampleHash)  TokensBar.app.zip\n"

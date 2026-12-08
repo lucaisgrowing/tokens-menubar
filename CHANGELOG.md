@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.13.1
+
+### Improved
+- **Seamless in-app hot updates**: Add a sleek inline update banner right inside the main panel (plus a subtle dot on `⋯`) whenever a new release is ready, show cleaned GitHub release notes in a scrollable sheet before installing, display live download progress (`%` + animated teal fill bar) via `URLSessionDownloadDelegate`, and support native macOS administrator elevation when replacing `/Applications/TokensBar.app` in read-only directories before relaunching as the current user.
+- Expand offline pure-Swift regression suite from 135 to 140 assertions. Bundle version 1.13.1 (build 22).
+
 ## 1.13.0
 
 ### UI & Visual Polish
