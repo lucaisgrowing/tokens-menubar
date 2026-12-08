@@ -13,6 +13,7 @@
 // https://github.com/junhoyeo/tokscale). No affiliation with tokens.ci.
 
 import AppKit
+import Carbon
 import Foundation
 import Network
 
@@ -34,8 +35,12 @@ struct Config: Equatable {
     /// 0 turns it off. Amber at the line, red at 1.5× it.
     var dailyCostBudget: Double = 0
     /// What the menu-bar line shows, in order — any of "tokens", "cost", "rank".
-    /// Defaults to today's tokens then the rank; some people want only the spend.
+    /// An empty array enables icon-only mode for compact/notched menu bars.
     var menuBarItems: [String] = ["tokens", "rank"]
+    /// Hides the 7-day bar chart and token mix bar for smaller laptop screens.
+    var compactMode = false
+    /// Registers an optional system-wide Option+Shift+T shortcut to toggle the panel.
+    var globalHotkey = false
 
     static let configPath = NSHomeDirectory() + "/.config/tokens-menubar/config.json"
     static let credentialsPath = NSHomeDirectory() + "/.config/tokens/credentials.json"
@@ -59,9 +64,10 @@ struct Config: Equatable {
         if let v = o["supportURL"] as? String, !v.isEmpty { cfg.supportURL = v }
         if let v = (o["dailyCostBudget"] as? NSNumber)?.doubleValue, v >= 0 { cfg.dailyCostBudget = v }
         if let arr = o["menuBarItems"] as? [String] {
-            let picked = arr.filter { ["tokens", "cost", "rank"].contains($0) }
-            if !picked.isEmpty { cfg.menuBarItems = picked }
+            cfg.menuBarItems = arr.filter { ["tokens", "cost", "rank"].contains($0) }
         }
+        if let v = o["compactMode"] as? Bool { cfg.compactMode = v }
+        if let v = o["globalHotkey"] as? Bool { cfg.globalHotkey = v }
         return cfg
     }
 
@@ -290,6 +296,29 @@ struct ServerStats {
         (todayDay?.models ?? []).map {
             ModelSlice(model: $0.name, tokens: $0.tokens, cost: $0.cost)
         }
+    }
+
+    /// Today's per-client (tool) split.
+    var todayClients: [ChartDatum] {
+        (todayDay?.clients ?? []).map {
+            ChartDatum(label: $0.name, tokens: $0.tokens, cost: $0.cost)
+        }
+    }
+
+    /// Lifetime per-client (tool) split aggregated across contribution history.
+    var lifetimeClients: [ChartDatum] {
+        var totals: [String: (tokens: Int, cost: Double)] = [:]
+        for day in contribs {
+            for c in day.clients {
+                var e = totals[c.name] ?? (0, 0)
+                e.tokens += c.tokens
+                e.cost += c.cost
+                totals[c.name] = e
+            }
+        }
+        return totals
+            .map { ChartDatum(label: $0.key, tokens: $0.value.tokens, cost: $0.value.cost) }
+            .sorted { $0.tokens > $1.tokens }
     }
 }
 
@@ -986,7 +1015,13 @@ struct Presenter {
 
     /// Today's spend — the server's all-device figure when there is one, else the
     /// live local scan. The basis for the budget colour.
-    private var todayCost: Double { serverToday?.cost ?? local.todayCost }
+    var todayCost: Double { serverToday?.cost ?? local.todayCost }
+
+    /// Spend fraction against daily budget, or nil when budget is disabled.
+    var budgetProgress: Double? {
+        guard config.dailyCostBudget > 0, todayCost > 0 else { return nil }
+        return min(1.5, todayCost / config.dailyCostBudget)
+    }
 
     /// How far today's spend is over the configured budget: 0 = under or off,
     /// 1 = past it (amber), 2 = well past it, ≥1.5× (red).
@@ -1005,6 +1040,7 @@ struct Presenter {
     }
 
     var title: String {
+        if config.menuBarItems.isEmpty { return "" }
         var parts: [String] = []
         for item in config.menuBarItems {
             switch item {
@@ -1022,8 +1058,7 @@ struct Presenter {
             default: break
             }
         }
-        // Never blank the menu bar — the bolt would sit alone with no readout.
-        return parts.isEmpty ? "⚡" : parts.joined(separator: "  ")
+        return parts.joined(separator: "  ")
     }
 
     var tooltip: String {
@@ -1154,6 +1189,38 @@ struct Presenter {
     }
 }
 
+/// Lightweight Carbon global hotkey (Option+Shift+T) requiring zero Accessibility
+/// permissions and working reliably even for ad-hoc signed menu-bar apps.
+final class GlobalHotKey {
+    private static var activeCallback: (() -> Void)?
+    private var hotKeyRef: EventHotKeyRef?
+    private var handlerRef: EventHandlerRef?
+
+    func register(onPress: @escaping () -> Void) {
+        unregister()
+        GlobalHotKey.activeCallback = onPress
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard),
+                                 eventKind: UInt32(kEventHotKeyPressed))
+        let handler: EventHandlerUPP = { _, _, _ in
+            DispatchQueue.main.async { GlobalHotKey.activeCallback?() }
+            return noErr
+        }
+        InstallEventHandler(GetApplicationEventTarget(), handler, 1, &spec, nil, &handlerRef)
+        let hotKeyID = EventHotKeyID(signature: OSType(0x544B4252), id: 1) // 'TKBR'
+        let modifiers = UInt32(optionKey | shiftKey)
+        RegisterEventHotKey(UInt32(kVK_ANSI_T), modifiers, hotKeyID,
+                            GetApplicationEventTarget(), 0, &hotKeyRef)
+    }
+
+    func unregister() {
+        if let ref = hotKeyRef { UnregisterEventHotKey(ref); hotKeyRef = nil }
+        if let h = handlerRef { RemoveEventHandler(h); handlerRef = nil }
+        GlobalHotKey.activeCallback = nil
+    }
+
+    deinit { unregister() }
+}
+
 // MARK: - Controller
 
 final class Controller: NSObject, NSMenuDelegate {
@@ -1213,9 +1280,15 @@ final class Controller: NSObject, NSMenuDelegate {
     private let monoFont = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular)
     private let rowFont = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
 
+    private var breakdownDimension: ChartDimension = .models
+    private let globalHotKey = GlobalHotKey()
+
     /// config.json sets the defaults; flipping them in the menu wins from then on.
     private static let rankModeKey = "menuBarRank"
     private static let languageKey = "language"
+    private static let dimensionKey = "panelBreakdownDimension"
+    private static let budgetNotifyDayKey = "lastBudgetNotifyDay"
+    private static let budgetNotifySeverityKey = "lastBudgetNotifySeverity"
 
     override init() {
         let initial = Config.load()
@@ -1226,9 +1299,13 @@ final class Controller: NSObject, NSMenuDelegate {
         rankMode = storedRank.flatMap(RankMode.init(rawValue:)) ?? config.menuBarRank
         let storedLang = UserDefaults.standard.string(forKey: Controller.languageKey)
         L10n.current = storedLang.flatMap(Lang.init(rawValue:)) ?? config.language
+        if UserDefaults.standard.string(forKey: Controller.dimensionKey) == "clients" {
+            breakdownDimension = .clients
+        }
     }
 
     deinit {
+        globalHotKey.unregister()
         if let wakeObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
         }
@@ -1248,10 +1325,9 @@ final class Controller: NSObject, NSMenuDelegate {
         }
         menu.delegate = self
         DropdownPanel.shared.onAction = { [weak self] action in self?.handle(action) }
-        ChartPopover.shared.onSwitchScope = { [weak self] scope in
+        ChartPopover.shared.onFetchData = { [weak self] scope, dim in
             guard let self else { return [] }
-            let models = scope == .today ? todayChartModels(self.local, self.server) : (self.server?.models ?? [])
-            return models.map(Self.datum)
+            return self.chartData(scope: scope, dimension: dim)
         }
         ChartPopover.shared.onBack = { [weak self] in
             guard let self else { return }
@@ -1261,6 +1337,7 @@ final class Controller: NSObject, NSMenuDelegate {
             guard let self else { return }
             DropdownPanel.shared.show(self.panelData, from: self.statusItem.button)
         }
+        applyGlobalHotkey()
         refreshReadTokenState()
         render()
 
@@ -1342,7 +1419,39 @@ final class Controller: NSObject, NSMenuDelegate {
             refreshServer()
         }
         if timersChanged { scheduleTimers() }
+        applyGlobalHotkey()
         render()
+    }
+
+    private func applyGlobalHotkey() {
+        if config.globalHotkey {
+            globalHotKey.register { [weak self] in self?.togglePanelFromHotkey() }
+        } else {
+            globalHotKey.unregister()
+        }
+    }
+
+    private func togglePanelFromHotkey() {
+        if DropdownPanel.shared.isShown {
+            DropdownPanel.shared.close()
+            return
+        }
+        refreshLocal()
+        if lastServerAttempt.map({ Date().timeIntervalSince($0) >= 60 }) ?? true { refreshServer() }
+        DropdownPanel.shared.show(panelData, from: statusItem.button)
+    }
+
+    private func chartData(scope: ChartScope, dimension: ChartDimension) -> [ChartDatum] {
+        switch (scope, dimension) {
+        case (.today, .models):
+            return todayChartModels(local, server).map(Self.datum)
+        case (.lifetime, .models):
+            return (server?.models ?? []).map(Self.datum)
+        case (.today, .clients):
+            return server?.todayClients ?? []
+        case (.lifetime, .clients):
+            return server?.lifetimeClients ?? []
+        }
     }
 
     private func refreshReadTokenState() {
@@ -1428,12 +1537,18 @@ final class Controller: NSObject, NSMenuDelegate {
             }
             self.render()
             if let models = self.server?.models {
-                ChartPopover.shared.update(scope: .lifetime, data: models.map(Self.datum))
+                ChartPopover.shared.update(scope: .lifetime, dimension: .models, data: models.map(Self.datum))
+            }
+            if let clients = self.server?.lifetimeClients {
+                ChartPopover.shared.update(scope: .lifetime, dimension: .clients, data: clients)
             }
             // Today's split comes from the server too, so a server refresh moves it.
             ChartPopover.shared.update(
-                scope: .today,
+                scope: .today, dimension: .models,
                 data: todayChartModels(self.local, self.server).map(Self.datum))
+            if let todayClients = self.server?.todayClients {
+                ChartPopover.shared.update(scope: .today, dimension: .clients, data: todayClients)
+            }
             if let st = self.server, let from = st.contribStart, let to = st.contribEnd {
                 ContribPopover.shared.update(days: st.contribs, start: from, end: to)
             }
@@ -1547,7 +1662,7 @@ final class Controller: NSObject, NSMenuDelegate {
                 }
                 self.render()
                 ChartPopover.shared.update(
-                    scope: .today,
+                    scope: .today, dimension: .models,
                     data: todayChartModels(self.local, self.server).map(Self.datum))
             }
         }
@@ -1625,7 +1740,88 @@ final class Controller: NSObject, NSMenuDelegate {
         data.cliServeRunning = cliServeRunning
         data.cliServeIntervalMinutes = cliServeIntervalMinutes
         data.hasReadToken = hasReadToken
+        data.breakdownDimension = breakdownDimension
         return data
+    }
+
+    /// Renders either the standard bolt template symbol or a crisp 18×18 bolt +
+    /// circular budget progress ring when a daily USD budget is active.
+    private func statusBarIcon(budgetProgress: Double?, severity: Int) -> NSImage? {
+        guard let prog = budgetProgress else {
+            let img = NSImage(systemSymbolName: "bolt.fill", accessibilityDescription: "Tokens")
+            img?.isTemplate = true
+            return img
+        }
+        let size = NSSize(width: 18, height: 18)
+        let img = NSImage(size: size, flipped: false) { rect in
+            guard let cg = NSGraphicsContext.current?.cgContext else { return false }
+            let center = CGPoint(x: rect.midX, y: rect.midY)
+            let radius: CGFloat = 7.4
+            let ringCol: NSColor = severity >= 2 ? .systemRed
+                : severity == 1 ? .systemOrange : .black
+            // Subtle background ring
+            cg.setStrokeColor(ringCol.withAlphaComponent(0.28).cgColor)
+            cg.setLineWidth(1.5)
+            cg.addArc(center: center, radius: radius, startAngle: 0, endAngle: .pi * 2, clockwise: false)
+            cg.strokePath()
+            // Clockwise progress arc starting at 12 o'clock
+            let sweep = CGFloat(min(1.0, max(0.04, prog))) * .pi * 2
+            cg.setStrokeColor(ringCol.cgColor)
+            cg.setLineCap(.round)
+            cg.setLineWidth(1.75)
+            cg.addArc(center: center, radius: radius, startAngle: .pi / 2,
+                      endAngle: .pi / 2 - sweep, clockwise: true)
+            cg.strokePath()
+            // Tiny centred bolt
+            let symCfg = NSImage.SymbolConfiguration(pointSize: 8.5, weight: .bold)
+            if let bolt = NSImage(systemSymbolName: "bolt.fill", accessibilityDescription: nil)?
+                .withSymbolConfiguration(symCfg) {
+                let bRect = NSRect(x: center.x - bolt.size.width / 2,
+                                   y: center.y - bolt.size.height / 2,
+                                   width: bolt.size.width, height: bolt.size.height)
+                let tinted = NSImage(size: bolt.size, flipped: false) { r in
+                    bolt.draw(in: r)
+                    ringCol.set()
+                    r.fill(using: .sourceAtop)
+                    return true
+                }
+                tinted.draw(in: bRect)
+            }
+            return true
+        }
+        img.isTemplate = (severity == 0)
+        return img
+    }
+
+    /// Sends at most one macOS notification at 100% and one at 150% daily budget
+    /// per UTC day, safely off the main thread without shell interpolation.
+    private func maybeNotifyBudget(_ p: Presenter) {
+        let todayKey = dayFormatter.string(from: Date())
+        let ud = UserDefaults.standard
+        let lastDay = ud.string(forKey: Controller.budgetNotifyDayKey) ?? ""
+        let lastSev = ud.integer(forKey: Controller.budgetNotifySeverityKey)
+        guard let crossed = budgetAlertThreshold(
+            severity: p.budgetSeverity, lastNotifiedSeverity: lastSev,
+            todayKey: todayKey, lastNotifiedDay: lastDay)
+        else { return }
+        ud.set(todayKey, forKey: Controller.budgetNotifyDayKey)
+        ud.set(crossed, forKey: Controller.budgetNotifySeverityKey)
+
+        let title = crossed >= 2 ? t("budget.notifyTitle150") : t("budget.notifyTitle100")
+        let body = t("budget.notifyBody", fmtMoney(p.todayCost), fmtMoney(config.dailyCostBudget))
+        workQueue.async {
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            proc.arguments = [
+                "-e", "on run argv",
+                "-e", "display notification (item 1 of argv) with title (item 2 of argv)",
+                "-e", "end run",
+                body, title,
+            ]
+            proc.standardOutput = FileHandle.nullDevice
+            proc.standardError = FileHandle.nullDevice
+            try? proc.run()
+        }
     }
 
     private func render() {
@@ -1638,9 +1834,18 @@ final class Controller: NSObject, NSMenuDelegate {
         case 1: attrs[.foregroundColor] = NSColor.systemOrange
         default: break
         }
-        let title = rankFlash.map { " \(p.title)  \($0)" } ?? " " + p.title
+        statusItem.button?.image = statusBarIcon(budgetProgress: p.budgetProgress,
+                                                 severity: p.budgetSeverity)
+        let baseTitle = p.title
+        let title: String
+        if let flash = rankFlash {
+            title = baseTitle.isEmpty ? " \(flash)" : " \(baseTitle)  \(flash)"
+        } else {
+            title = baseTitle.isEmpty ? "" : " " + baseTitle
+        }
         statusItem.button?.attributedTitle = NSAttributedString(string: title, attributes: attrs)
         statusItem.button?.toolTip = p.tooltip
+        maybeNotifyBudget(p)
         rebuildMenu()
         DropdownPanel.shared.update(panelData)
     }
@@ -1685,11 +1890,18 @@ final class Controller: NSObject, NSMenuDelegate {
             ContribPopover.shared.show(days: s.contribs, start: from, end: to,
                                        from: statusItem.button, interactiveNav: true)
         case .chart(let scope):
-            let models = scope == .today ? todayChartModels(local, server) : (server?.models ?? [])
-            guard !models.isEmpty else { return }
+            let dim: ChartDimension = (scope == .today && breakdownDimension == .clients && !(server?.todayClients.isEmpty ?? true))
+                ? .clients : .models
+            let rows = chartData(scope: scope, dimension: dim)
+            guard !rows.isEmpty else { return }
             DropdownPanel.shared.close()
-            ChartPopover.shared.show(scope: scope, data: models.map(Self.datum),
+            ChartPopover.shared.show(scope: scope, dimension: dim, data: rows,
                                      from: statusItem.button, interactiveNav: true)
+        case .toggleDimension:
+            breakdownDimension = breakdownDimension == .models ? .clients : .models
+            UserDefaults.standard.set(breakdownDimension == .clients ? "clients" : "models",
+                                      forKey: Controller.dimensionKey)
+            render()
         case .submit:
             submitNow()
         case .refresh:
@@ -1700,6 +1912,24 @@ final class Controller: NSObject, NSMenuDelegate {
             toggleMenuBarItem(item)
         case .editBudget:
             editBudget()
+        case .toggleCompact:
+            config.compactMode.toggle()
+            Config.saveOverrides(["compactMode": config.compactMode])
+            render()
+        case .setRefreshInterval(let secs):
+            let clamped = apiPollingInterval(TimeInterval(secs))
+            guard clamped != config.apiRefreshSeconds else { return }
+            config.apiRefreshSeconds = clamped
+            Config.saveOverrides(["apiRefreshSeconds": Int(clamped)])
+            scheduleTimers()
+            render()
+        case .toggleGlobalHotkey:
+            config.globalHotkey.toggle()
+            Config.saveOverrides(["globalHotkey": config.globalHotkey])
+            applyGlobalHotkey()
+            render()
+        case .copyServeStart:
+            copyString("brew services start tokens", notice: t("cli.copiedServeStart"))
         case .cliUpdate:
             cliUpdateClicked()
         case .setRank(let mode):
@@ -2055,7 +2285,7 @@ final class Controller: NSObject, NSMenuDelegate {
         guard canonical.contains(item) else { return }
         var current = config.menuBarItems
         if let idx = current.firstIndex(of: item) {
-            guard current.count > 1 else { return }
+            // Turning off all items enables icon-only mode for notched displays.
             current.remove(at: idx)
         } else {
             current.append(item)

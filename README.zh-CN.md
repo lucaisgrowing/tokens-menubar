@@ -23,13 +23,14 @@
 
 Swift 编写，`swiftc` 直接编译，不需要 Xcode 工程，除了系统框架没有任何依赖。
 
-## 1.12.1 更新了什么
+## 1.13.0 更新了什么
 
-- **更克制的 API 轮询与 429 限流退避**：解析 `user.isPrivate` 并跳过私密账号、总榜未上榜及今日未提交时的无效 `/api/leaderboard` 翻页；完整支持 HTTP `429` `Retry-After` 与指数退避冷却。
-- **结构化 `tokens status --json` 与私密账号体验优化**：改用 `tokens status --json` 读取 `tokens serve` 状态与同步周期；设置页展示读取令牌配置状态，主面板 404/401 错误提示支持一键点击弹出钥匙串输入框并内置直达 tokens.ci 设置链接。
-- **1.12.0 界面重制亮点**：浅深色立体卡片层级、无文字深青 AppIcon、3 人实时梯队排行榜、均值进度条动效、可视化菜单栏与预算设置、配置热重载、UTC 连胜与提示词缓存命中率、就地更新 SHA-256 校验。
+- **二级弹窗统一卡片视觉 & 焕新战绩卡**：环形图与年度贡献热力图全部升级为立体卡片 + 自定义青绿胶囊切换控件，年度热力图换装深青→翠绿渐变色阶，战绩卡重制为深青曜石玻璃风 + 模型彩条。
+- **「模型 / 工具」切换、Token 构成条与周环比**：支持一键按模型或按工具（Claude Code / Codex / Antigravity 等）查看分布，主卡片新增输入/输出/缓存/思考构成条，近 7 天卡片新增周环比徽章。
+- **刘海屏纯图标模式、预算进度环与系统通知**：菜单栏支持全关文字进入纯图标极简模式；设置每日预算后图标外圈自动绘制实时进度环，突破 100% / 150% 时弹出 macOS 通知。
+- **紧凑面板、快捷键与专属 `.dmg` 安装包**：新增紧凑面板开关、`1m / 5m / 10m` 刷新频率胶囊、顶部一键刷新、面板快捷键（`Esc` / `⌘R` / `⌘S` / `Tab` / `⌘,`）、可选全局快捷键 `⌥⇧T`，以及定制 Retina 拖拽安装器 **`TokensBar.dmg`**。
 
-[下载 v1.12.1](https://github.com/lucaisgrowing/tokens-menubar/releases/tag/v1.12.1) · [完整更新日志](CHANGELOG.md)
+[下载 v1.13.0](https://github.com/lucaisgrowing/tokens-menubar/releases/tag/v1.13.0) · [完整更新日志](CHANGELOG.md)
 
 下方图片由 **1.12.0** 源码构建的 App 在 macOS 上通过原生 AppKit 以 2× 像素密度离屏渲染生成，使用虚构的 `demo-user` API／CLI 示例数据，不是真实账号用量，也不是 Linux 近似图。诊断渲染器使用固定底色代替运行时弹层材质，中英文图片分别渲染。[复现方法与验证记录](docs/SCREENSHOTS.md)。
 
@@ -154,7 +155,7 @@ app 是 `LSUIElement`，只在菜单栏出现，没有 Dock 图标和窗口。
 
 ### 离线检查
 
-安装 Swift 后运行 `Tests/run.sh`，测试应用实际使用的 Foundation 解析器、格式化及错误分类，无需 CLI 登录或在线 API。1.12.1 的 macOS 发布流程通过这 126 项检查、10 项原生浅深色强调色／对比度检查（系统强调色设为蓝色）、AppKit／Security 双架构完整编译、包信息与 ad-hoc 签名验证；独立的 README 截图流程会在 macOS 上用已发布二进制和虚构本地数据渲染界面。这些不能代替界面交互、钥匙串、私密账号或真实 CLI 验收，后者仍需人工检查。修改后可在 Mac 上运行 `./build.sh --universal` 和 `--panel-probe`。
+安装 Swift 后运行 `Tests/run.sh`，测试应用实际使用的 Foundation 解析器、格式化及错误分类，无需 CLI 登录或在线 API。1.13.0 的 macOS 发布流程通过这 135 项检查、10 项原生浅深色强调色／对比度检查（系统强调色设为蓝色）、AppKit／Carbon／Security 双架构完整编译、包信息与 ad-hoc 签名验证；独立的 README 截图流程会在 macOS 上用已发布二进制和虚构本地数据渲染界面。这些不能代替界面交互、钥匙串、私密账号或真实 CLI 验收，后者仍需人工检查。修改后可在 Mac 上运行 `./build.sh --universal` 和 `--panel-probe`。
 
 ## 配置
 

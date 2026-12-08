@@ -229,6 +229,63 @@ func cacheHitRate(input: Int, cacheRead: Int, cacheWrite: Int) -> Double? {
     return min(1.0, Double(cacheRead) / Double(promptTotal))
 }
 
+/// Normalised token composition (input / output / cache / reasoning) summing to 1.0.
+struct TokenComposition: Equatable {
+    let input: Double
+    let output: Double
+    let cache: Double
+    let reasoning: Double
+}
+
+func computeTokenComposition(input: Int, output: Int, cacheRead: Int,
+                             cacheWrite: Int, reasoning: Int) -> TokenComposition? {
+    let i = max(0, input)
+    let o = max(0, output)
+    let c = max(0, cacheRead) + max(0, cacheWrite)
+    let r = max(0, reasoning)
+    let total = i + o + c + r
+    guard total > 0 else { return nil }
+    let d = Double(total)
+    return TokenComposition(input: Double(i) / d, output: Double(o) / d,
+                            cache: Double(c) / d, reasoning: Double(r) / d)
+}
+
+/// Week-over-week percentage delta comparing the trailing 7 UTC days ending on
+/// `todayKey` against the preceding 7 UTC days (`-13…-7`). Returns nil when the
+/// baseline week has zero tokens so division by zero or misleading +∞ never appears.
+func computeWeekOverWeekDelta(dailyTokens: [String: Int], todayKey: String) -> Double? {
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
+    let fmt = DateFormatter()
+    fmt.calendar = cal
+    fmt.timeZone = cal.timeZone
+    fmt.locale = Locale(identifier: "en_US_POSIX")
+    fmt.dateFormat = "yyyy-MM-dd"
+    guard let today = fmt.date(from: todayKey) else { return nil }
+
+    var currentWeek = 0
+    var previousWeek = 0
+    for offset in 0..<7 {
+        if let d = cal.date(byAdding: .day, value: -offset, to: today) {
+            currentWeek += max(0, dailyTokens[fmt.string(from: d)] ?? 0)
+        }
+        if let d = cal.date(byAdding: .day, value: -(offset + 7), to: today) {
+            previousWeek += max(0, dailyTokens[fmt.string(from: d)] ?? 0)
+        }
+    }
+    guard previousWeek > 0, currentWeek > 0 else { return nil }
+    return Double(currentWeek - previousWeek) / Double(previousWeek)
+}
+
+/// Returns the newly crossed budget alert level (1 = 100%, 2 = 150%) if the user
+/// has not yet been notified at or above this severity today, otherwise nil.
+func budgetAlertThreshold(severity: Int, lastNotifiedSeverity: Int,
+                          todayKey: String, lastNotifiedDay: String) -> Int? {
+    guard severity > 0 else { return nil }
+    if todayKey != lastNotifiedDay { return severity }
+    return severity > lastNotifiedSeverity ? severity : nil
+}
+
 struct CLIVersionParser {
     /// Extracts semantic version from `tokens --version` output like `tokens 27.4.1`.
     static func parse(_ raw: String) -> String? {

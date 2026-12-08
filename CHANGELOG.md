@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.13.0
+
+### UI & Visual Polish
+- **Unified secondary popovers (`Chart.swift`, `Heatmap.swift`)**: Replace grey `NSSegmentedControl` with custom teal gradient `PillSegmentControl` and rounded `PopoverBackButton`, wrap the donut chart, legend, heatmap grid, and readout in elevated cards, add proportional colored backdrop bars to chart legend rows, and update the annual contribution heatmap ramp from grass-green to TokensBar's ocean-teal → luminous emerald-mint palette.
+- **Redesigned Share Card (`ShareCard.swift`)**: Upgrade to an atmospheric obsidian-teal (dark) / alabaster-teal (light) telemetry card with a glowing bolt badge, `Top XX%` and flame-streak pills, four elevated KPI tiles, and a bottom model distribution bar with legend.
+- **Header refresh, uncommitted dot & transitions (`Panel.swift`)**: Add a 1-click Refresh (`↻`) button in the panel header, a luminous mint indicator dot on Submit when this Mac has unsubmitted live tokens, smooth crossfade transitions between panel pages (respecting Reduce Motion), and keyboard shortcuts (`Esc` close, `⌘R` refresh, `⌘S` submit, `Tab` switch board, `⌘,` settings).
+
+### Features
+- **Models / Tools (Clients) breakdown**: Add a 1-click `Models | Tools` switcher on the main panel breakdown card and inside the Chart popover (for both Today and Lifetime) using existing API contribution data with zero extra requests.
+- **Token composition bar & week-over-week trend**: Show today's Input / Output / Cache / Reasoning segmented bar in the hero card (with exact counts on hover) and a 7-day week-over-week percentage delta badge (`+XX%` / `−XX%`) on the 7-day activity card.
+- **Notch-friendly icon-only mode & budget ring**: Allow disabling all text metrics in Menu Bar settings for an icon-only status item, and draw a crisp 18×18 circular budget progress ring around the menu-bar bolt whenever a daily USD budget is active.
+- **Compact mode, refresh interval, global shortcut & budget alerts**: Add Compact Panel mode (hiding the 7-day chart & token mix bar for smaller displays), `1m / 5m / 10m` Auto Refresh pills, an optional Carbon global shortcut (`⌥⇧T`) requiring zero Accessibility permissions, once-per-threshold daily macOS notifications at 100% and 150% budget, and a clickable `serve off` pill to copy `brew services start tokens`.
+- **Styled DMG installer**: Package `TokensBar.dmg` alongside `TokensBar.app.zip` in GitHub Releases with custom 1×+2× Retina artwork, volume icon, and `Applications` drop target.
+- Expand offline pure-Swift regression suite from 126 to 135 assertions. Bundle version 1.13.0 (build 21).
+
 ## 1.12.1
 
 ### Improved & Fixed

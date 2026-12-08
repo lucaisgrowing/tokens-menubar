@@ -23,13 +23,14 @@
 
 Plain Swift, compiled with `swiftc`. No Xcode project, no dependencies beyond system frameworks.
 
-## What's new in 1.12.1
+## What's new in 1.13.0
 
-- **Polite API Polling & 429 Backoff**: Skips unnecessary `/api/leaderboard` pagination for private accounts (`user.isPrivate`), unranked profiles, and days with zero submissions; honors HTTP `429` `Retry-After` headers with exponential cooldown.
-- **Structured `tokens status --json` & Private-Account UX**: Uses `tokens status --json` to read `tokens serve` state and sync interval, shows configured read-token status in settings, makes 404/401 hints clickable straight to the Keychain token dialog, and adds a direct link to tokens.ci Settings.
-- **1.12.0 Highlights**: Elevated light/dark card UI, text-free deep obsidian-teal AppIcon, 3-row live Mini-Leaderboard Ladder, animated 7-day pace bar, in-app menu-bar & budget settings with hot-reload, UTC streaks, prompt cache-hit badge, and SHA-256 verified in-place updates.
+- **Unified Popover UI & Teal Heatmap**: Elevated card containers and custom teal pill controls across the Chart & Contributions popovers, proportional legend bars, ocean-teal → emerald-mint heatmap palette, and a redesigned obsidian-teal Share Card.
+- **Models / Tools Breakdown, Token Mix & Weekly Trend**: 1-click `Models | Tools` toggle (Claude Code, Codex, Antigravity, etc.), hero Input / Output / Cache / Reasoning composition strip, and 7-day week-over-week trend badges.
+- **Icon-Only Menu Bar, Budget Ring & Alerts**: Turn off all text metrics for notched displays, view a live circular budget progress ring around the menu-bar icon, and receive daily macOS notifications at 100% / 150% budget.
+- **Compact Mode, Shortcuts & Retina `.dmg`**: Compact Panel toggle for 13"/14" screens, `1m / 5m / 10m` Auto Refresh pills, header Refresh button, panel shortcuts (`Esc`, `⌘R`, `⌘S`, `Tab`, `⌘,`), optional global `⌥⇧T` shortcut, and a bespoke drag-to-Applications **`TokensBar.dmg`** installer.
 
-[Download v1.12.1](https://github.com/lucaisgrowing/tokens-menubar/releases/tag/v1.12.1) · [Full changelog](CHANGELOG.md)
+[Download v1.13.0](https://github.com/lucaisgrowing/tokens-menubar/releases/tag/v1.13.0) · [Full changelog](CHANGELOG.md)
 
 The README images below are 2× native AppKit offscreen renders of **TokensBar 1.12.0** on macOS, using synthetic `demo-user` API/CLI data—not a real account or Linux mockup. The diagnostic renderer uses a fixed backing surface in place of the live popover material. English and Chinese images are rendered separately. [Reproduction and verification](docs/SCREENSHOTS.md).
 
@@ -165,7 +166,7 @@ For private accounts, create a **read token** in tokens.ci Settings, then choose
 
 ### Offline checks
 
-Run `Tests/run.sh` with Swift installed. This tests the actual Foundation parser/formatting/error helpers; it needs neither a CLI login nor a live API. The v1.12.1 macOS release workflow passes those 126 checks plus 10 native light/dark accent and contrast checks with a blue system preference, universal AppKit/Security compilation, bundle metadata checks and ad-hoc signature verification. The separate README snapshot workflow renders the published binary on macOS with synthetic local data. Neither replaces interactive UI, Keychain, private-account or real-CLI testing; those checks remain manual. Use `./build.sh --universal` and `--panel-probe` when checking changes on a Mac.
+Run `Tests/run.sh` with Swift installed. This tests the actual Foundation parser/formatting/error helpers; it needs neither a CLI login nor a live API. The v1.13.0 macOS release workflow passes those 135 checks plus 10 native light/dark accent and contrast checks with a blue system preference, universal AppKit/Carbon/Security compilation, bundle metadata checks and ad-hoc signature verification. The separate README snapshot workflow renders the published binary on macOS with synthetic local data. Neither replaces interactive UI, Keychain, private-account or real-CLI testing; those checks remain manual. Use `./build.sh --universal` and `--panel-probe` when checking changes on a Mac.
 
 ## Configuration
 

@@ -28,6 +28,7 @@ compile() { # $1 = arch, $2 = output path
   swiftc -O -swift-version 5 \
     -target "$1-apple-macos$DEPLOY_TARGET" \
     -framework AppKit \
+    -framework Carbon \
     -framework Security \
     -o "$2" "$DIR"/Sources/*.swift
 }

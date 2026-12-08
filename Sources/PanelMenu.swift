@@ -107,12 +107,28 @@ final class PanelMenuView: NSView {
                                (label: t("item.rank"), action: .toggleMenuBarItem("rank"),
                                 on: data.menuBarItems.contains("rank")),
                            ]),
-                           hint: t("hint.menuBarItems")))
+                           hint: t("hint.menuBarIconOnly")))
         let budgetTitle = data.dailyBudget > 0
             ? t("action.budgetWith", fmtMoney(data.dailyBudget))
             : t("action.budget") + " · " + t("budget.off")
         out.append(MenuRow(symbol: "dollarsign.circle", title: budgetTitle,
                            kind: .action(.editBudget), hint: t("hint.budget")))
+        out.append(MenuRow(symbol: "timer", title: t("action.refreshInterval"),
+                           kind: .pills([
+                               (label: "1m", action: .setRefreshInterval(60),
+                                on: data.refreshIntervalSeconds == 60),
+                               (label: "5m", action: .setRefreshInterval(300),
+                                on: data.refreshIntervalSeconds == 300),
+                               (label: "10m", action: .setRefreshInterval(600),
+                                on: data.refreshIntervalSeconds == 600),
+                           ]),
+                           hint: t("hint.refreshInterval")))
+        out.append(MenuRow(symbol: "rectangle.compress.vertical", title: t("action.compactMode"),
+                           kind: .toggle(.toggleCompact, data.compactMode),
+                           hint: t("hint.compactMode")))
+        out.append(MenuRow(symbol: "command", title: t("action.globalHotkey"),
+                           kind: .toggle(.toggleGlobalHotkey, data.globalHotkeyEnabled),
+                           hint: t("hint.globalHotkey")))
         out.append(MenuRow(symbol: "globe", title: t("action.language"),
                            kind: .pills(Lang.allCases.map {
                                (label: $0.displayName, action: .setLanguage($0),
@@ -238,6 +254,9 @@ final class PanelMenuView: NSView {
                 }
             }
         }
+        if data.cliServeRunning == false {
+            out.append((l.version.insetBy(dx: -4, dy: -3), .copyServeStart, t("cli.serveStartHint")))
+        }
         return out
     }
 
@@ -311,8 +330,16 @@ final class PanelMenuView: NSView {
         } else {
             versionLine = t("menu.version", Updates.currentVersion)
         }
-        text(versionLine, in: l.version, font: smallFont,
-             colour: .tertiaryLabelColor)
+        if data.cliServeRunning == false {
+            let isHov = hoveredRect == l.version.insetBy(dx: -4, dy: -3)
+            let pill = l.version.insetBy(dx: -4, dy: -3)
+            fill(pill, radius: 6, colour: NSColor.systemOrange.withAlphaComponent(isHov ? 0.16 : 0.10))
+            stroke(pill, radius: 6, colour: NSColor.systemOrange.withAlphaComponent(isHov ? 0.40 : 0.25), width: 0.5)
+            text(versionLine, in: NSRect(x: pill.minX + 6, y: pill.midY - 6.5, width: pill.width - 12, height: 13),
+                 font: smallFont, colour: isHov ? .labelColor : .systemOrange)
+        } else {
+            text(versionLine, in: l.version, font: smallFont, colour: .tertiaryLabelColor)
+        }
     }
 
     private func drawRow(_ row: MenuRow, in rect: NSRect, pills: [NSRect], accent: NSColor) {

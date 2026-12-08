@@ -1,24 +1,26 @@
-## TokensBar 1.12.1
+## TokensBar 1.13.0
 
 ### Highlights / 主要更新
 
-- **Smarter Leaderboard Fetching**: Reads `user.isPrivate` from `/api/users/<name>` and skips pointless `/api/leaderboard` pagination for private accounts, unranked all-time profiles, and days with no submitted usage yet.
-- **HTTP 429 Rate-Limit Backoff**: Honors `Retry-After` headers (seconds or HTTP-date) with exponential fallback (`60s` up to `10m`), pauses automatic polling during cooldown, displays the next retry time, and stops leaderboard paging immediately on 429 without discarding valid profile data.
-- **Structured `tokens status --json` Support**: Switches CLI service detection from text matching to `tokens status --json` (with text fallback), displays `tokens serve` sync intervals, and picks up CLI-authenticated usernames when `credentials.json` is absent.
-- **Private-Account Read Token UX**: Displays configured status in Actions & Settings, makes 404/401 error hints clickable straight from the main panel, adds a quick `Open tokens.ci Settings…` button to the Keychain dialog, and adds a gentle confirmation for non-`tkr_` tokens.
+- **Unified Popover UI & Teal Heatmap**: Replaces `NSSegmentedControl` in the Chart and Contributions popovers with custom teal gradient pill controls and elevated cards, adds proportional backdrop bars to chart legends, and updates the contribution heatmap to TokensBar's ocean-teal → luminous emerald-mint palette.
+- **Redesigned Share Card**: New obsidian-teal (dark) & alabaster-teal (light) stats card with `Top XX%` and streak badges, four glass KPI tiles, and a full-width model distribution strip.
+- **Models / Tools Switch, Token Mix & Weekly Trend**: Switch between per-model and per-tool (`Clients`) breakdowns in the panel and chart popover, inspect today's Input / Output / Cache / Reasoning bar, and see 7-day week-over-week deltas (`+XX%` / `−XX%`).
+- **Icon-Only Mode, Budget Ring & Alerts**: Supports an icon-only menu bar for notched MacBooks, draws a live circular budget progress ring around the menu-bar bolt, and sends macOS notifications when daily spend crosses 100% or 150%.
+- **Compact Mode, Shortcuts & Styled `.dmg`**: Adds Compact Panel mode, `1m / 5m / 10m` Auto Refresh pills, a 1-click header Refresh button, panel keyboard shortcuts (`Esc`, `⌘R`, `⌘S`, `Tab`, `⌘,`), an optional global `⌥⇧T` shortcut, and a Retina drag-to-Applications **`TokensBar.dmg`** installer.
 
-- **消除无效榜单翻页请求**：解析 `/api/users/<name>` 的 `user.isPrivate`，对私密账号、总榜未上榜及当日尚未提交的情况自动跳过 `/api/leaderboard` 翻页（避免单次白打最多 12 次无效请求），私密账号在榜单区明确展示说明。
-- **HTTP 429 限流退避**：解析 `Retry-After` 响应头（支持秒数与 HTTP-date）并辅以指数退避（`60s` 至 `10m`），退避期间暂停自动轮询并在提示中显示下次重试时间；榜单翻页遇 429 立即中止且保留有效个人数据。
-- **改用 `tokens status --json`**：优先解析官方结构化状态输出（保留旧版文本回退），在操作页底部展示 `tokens serve` 自动提交周期，并支持 `credentials.json` 缺失时自动兜底读取 CLI 登录用户名。
-- **私密账号读取令牌体验打磨**：设置页与右键菜单展示「已配置」状态，404/401 错误提示条在主面板支持一键点击直达输入框，弹窗内新增「打开 tokens.ci 设置…」快捷按钮与非 `tkr_` 前缀温和二次确认。
+- **二级弹窗全面统一视觉与深青热力图**：模型环形图与年度贡献热力图全部升级为立体卡片 + 自定义青绿渐变胶囊切换控件，图例补齐比例底条，年度热力图色阶升级为 TokensBar 专属深青→翠绿渐变。
+- **战绩卡焕新重制**：深青曜石玻璃渐变（深色）与冰青卡片（浅色）双套主题，内置发光闪电徽章、`Top XX%` 与连胜火焰徽章、4 张数据卡片及底部模型分布彩条。
+- **「模型 / 工具」切换、Token 构成条与周环比**：主面板与环形图均支持按模型 / 按工具（Clients）一键切换，主卡片新增输入/输出/缓存/思考分段构成条，近 7 天卡片新增本周较上周环比徽章。
+- **刘海屏纯图标模式、预算微进度环与系统通知**：支持菜单栏全关进入纯图标极简模式；开启每日预算后在菜单栏图标外圈绘制实时进度环，并在首次突破 100% / 150% 时弹出 macOS 通知。
+- **紧凑面板、快捷键与专属 `.dmg` 安装器**：新增紧凑模式、刷新频率胶囊（`1m / 5m / 10m`）、顶部一键刷新、面板快捷键（`Esc` / `⌘R` / `⌘S` / `Tab` / `⌘,`）、可选全局快捷键 `⌥⇧T`，以及带定制 Retina 拖拽引导界面的 **`TokensBar.dmg`** 安装包。
 
-[Full changelog / 完整更新日志](https://github.com/lucaisgrowing/tokens-menubar/blob/v1.12.1/CHANGELOG.md)
+[Full changelog / 完整更新日志](https://github.com/lucaisgrowing/tokens-menubar/blob/v1.13.0/CHANGELOG.md)
 
 ## Build and verification / 构建与验证
 
-Universal binary (arm64 + x86_64), macOS 13+. This workflow runs the 126 pure-Swift assertions and 10 native light/dark palette/contrast checks under a blue system-accent preference, compiles the full AppKit/Security app on macOS, and verifies both CPU slices, bundle metadata and the ad-hoc signature before publishing.
+Universal binary (arm64 + x86_64), macOS 13+. This workflow runs the 135 pure-Swift assertions and 10 native light/dark palette/contrast checks under a blue system-accent preference, compiles the full AppKit/Carbon/Security app on macOS, verifies both CPU slices, bundle metadata and the ad-hoc signature, and packages both `TokensBar.dmg` and `TokensBar.app.zip` before publishing.
 
-由 macOS GitHub Actions 构建；发布前运行 126 项纯 Swift 断言和 10 项原生浅深色调色／对比度检查（系统强调色设为蓝色）、完整编译并校验双架构、包信息和 ad-hoc 签名。
+由 macOS GitHub Actions 构建；发布前运行 135 项纯 Swift 断言和 10 项原生浅深色调色／对比度检查（系统强调色设为蓝色）、完整编译并校验双架构、包信息和 ad-hoc 签名，同时产出 `TokensBar.dmg` 与 `TokensBar.app.zip`。
 
 ## Install / 安装
 

@@ -15,11 +15,16 @@ enum PanelAction: Equatable {
     case back
     case history
     case chart(ChartScope)
+    case toggleDimension
     case submit
     case refresh
     case readToken
     case toggleMenuBarItem(String)
     case editBudget
+    case toggleCompact
+    case setRefreshInterval(Int)
+    case toggleGlobalHotkey
+    case copyServeStart
     case cliUpdate
     case setRank(RankMode)
     case setLanguage(Lang)
@@ -41,11 +46,16 @@ extension PanelAction: CustomStringConvertible {
         case .back: return "back"
         case .history: return "contributions"
         case .chart(let scope): return scope == .today ? "chart(today)" : "chart(lifetime)"
+        case .toggleDimension: return "toggle-dimension"
         case .submit: return "submit"
         case .refresh: return "refresh"
         case .readToken: return "read-token"
         case .toggleMenuBarItem(let item): return "menubar-item(\(item))"
         case .editBudget: return "edit-budget"
+        case .toggleCompact: return "compact-mode"
+        case .setRefreshInterval(let s): return "refresh-interval(\(s))"
+        case .toggleGlobalHotkey: return "global-hotkey"
+        case .copyServeStart: return "copy-serve-start"
         case .cliUpdate: return "cli-update"
         case .setRank(let mode): return "rank(\(mode.rawValue))"
         case .setLanguage(let lang): return "language(\(lang.rawValue))"
@@ -92,8 +102,19 @@ struct PanelData {
     var longestStreak = 0
     /// Today's prompt cache hit ratio (0…1), when reported by the API.
     var todayCacheRate: Double?
-    /// Active menu bar readout components, in display order.
+    /// Today's normalised token composition (input / output / cache / reasoning).
+    var todayComposition: TokenComposition?
+    var todayInput = 0
+    var todayOutput = 0
+    var todayCache = 0
+    var todayReasoning = 0
+    /// Week-over-week percentage delta (trailing 7 UTC days vs prior 7 UTC days).
+    var weekOverWeekDelta: Double?
+    /// Active menu bar readout components, in display order (empty = icon-only mode).
     var menuBarItems: [String] = ["tokens", "rank"]
+    var compactMode = false
+    var refreshIntervalSeconds: Int = 300
+    var globalHotkeyEnabled = false
     /// Local `tokens` CLI version, optional newer upstream version, and serve status.
     var cliVersion: String?
     var cliLatestVersion: String?
@@ -111,8 +132,10 @@ struct PanelData {
     /// Mean daily tokens over the seven days before today.
     var avgTokens = 0.0
     var bestTokens = 0
-    /// Today's per-model split, already folded to the chart's slices.
+    /// Today's per-model and per-tool (client) splits.
     var models: [ChartDatum] = []
+    var todayClients: [ChartDatum] = []
+    var breakdownDimension: ChartDimension = .models
     var localStamp: Date?
     var serverStamp: Date?
     var serverFailed = false
@@ -141,6 +164,17 @@ struct PanelData {
         guard dailyBudget > 0 else { return 0 }
         let ratio = todayCost / dailyBudget
         return ratio >= 1.5 ? 2 : ratio >= 1 ? 1 : 0
+    }
+
+    /// True when this Mac has noticeable unsubmitted live tokens beyond the server figure.
+    var unsubmittedLocalDelta: Int {
+        guard hasLocal, !localFailed else { return 0 }
+        if !todayIsServer { return localTokens }
+        return max(0, localTokens - todayTokens)
+    }
+
+    var hasUnsubmittedLocal: Bool {
+        unsubmittedLocalDelta >= 250_000
     }
 }
 
@@ -179,12 +213,27 @@ extension PanelData {
         monthProjection = projectMonthEnd(local.monthCost)
         dailyBudget = config.dailyCostBudget
         menuBarItems = config.menuBarItems
+        compactMode = config.compactMode
+        refreshIntervalSeconds = Int(config.apiRefreshSeconds.rounded())
+        globalHotkeyEnabled = config.globalHotkey
         activeDays = server?.activeDays ?? 0
         currentStreak = server?.currentStreak ?? 0
         longestStreak = server?.longestStreak ?? 0
-        todayCacheRate = server?.todayDay?.cacheHitRate
+        if let td = server?.todayDay {
+            todayCacheRate = td.cacheHitRate
+            todayComposition = td.tokenComposition
+            todayInput = td.input
+            todayOutput = td.output
+            todayCache = td.cacheRead + td.cacheWrite
+            todayReasoning = td.reasoning
+            todayClients = td.clients.map { ChartDatum(label: $0.name, tokens: $0.tokens, cost: $0.cost) }
+        }
 
         let all = server?.contribs ?? []
+        let byDayTokens = Dictionary(all.map { (dayFormatter.string(from: $0.date), $0.tokens) },
+                                     uniquingKeysWith: { a, _ in a })
+        weekOverWeekDelta = computeWeekOverWeekDelta(
+            dailyTokens: byDayTokens, todayKey: dayFormatter.string(from: Date()))
         recent = PanelData.trailing(all, days: 7)
         // The baseline today is compared against: the seven days before it.
         let before = PanelData.trailing(all, days: 8).dropLast()
@@ -225,12 +274,14 @@ extension PanelData {
 private struct PanelLayout {
     var height: CGFloat = 0
     var title = NSRect.zero
+    var refreshBtn = NSRect.zero
     var history = NSRect.zero
     var gear = NSRect.zero
     var hero = NSRect.zero
     var heroSub = NSRect.zero
     var heroValue = NSRect.zero
     var heroCost = NSRect.zero
+    var heroMix = NSRect.zero
     var heroLocal = NSRect.zero
     var progressCard = NSRect.zero
     var boardCaption = NSRect.zero
@@ -262,6 +313,7 @@ private struct PanelLayout {
     var modelsCard = NSRect.zero
     var modelCaption = NSRect.zero
     var modelValue = NSRect.zero
+    var dimSwitch = NSRect.zero
     var modelRows: [NSRect] = []
     /// What the pointer is over does, or how to use the panel when it is over
     /// nothing.
@@ -597,14 +649,20 @@ final class PanelView: NSView {
         if window != nil { updateTrackingAreas() }
     }
 
-    /// Today's models folded to the donut's slices, so a dot here is the same
-    /// colour as that model's segment in the chart popover.
-    private var slices: [ChartDatum] { chartSlices(data.models, metric: .tokens) }
+    /// Today's models or clients folded to the donut's slices.
+    private var showingClients: Bool {
+        data.breakdownDimension == .clients && !data.todayClients.isEmpty
+    }
+    private var slices: [ChartDatum] {
+        let source = showingClients ? data.todayClients : data.models
+        return chartSlices(source, metric: .tokens)
+    }
 
     // Keep the existing sections in place while loading/empty, rather than
     // inserting them later and shifting everything under the pointer.
     private var hasBoard: Bool { true }
-    private var hasWeekBars: Bool { true }
+    private var hasWeekBars: Bool { !data.compactMode }
+    private var hasHeroMix: Bool { !data.compactMode && data.todayIsServer && data.todayComposition != nil }
 
     /// Only a submit outcome earns the badge. A background notice — an update
     /// check, say — stays on the timestamp line as plain grey text, which is where
@@ -631,10 +689,11 @@ final class PanelView: NSView {
         var l = PanelLayout()
         var y: CGFloat = 14
 
-        // Header: teal bolt badge + @handle on left, two crisp icon buttons on right
+        // Header: teal bolt badge + @handle on left, three crisp icon buttons on right
         l.gear = NSRect(x: w - pad - 26, y: y - 2, width: 26, height: 26)
-        l.history = NSRect(x: l.gear.minX - 32, y: y - 2, width: 26, height: 26)
-        l.title = NSRect(x: pad, y: y, width: l.history.minX - pad - 8, height: 22)
+        l.history = NSRect(x: l.gear.minX - 31, y: y - 2, width: 26, height: 26)
+        l.refreshBtn = NSRect(x: l.history.minX - 31, y: y - 2, width: 26, height: 26)
+        l.title = NSRect(x: pad, y: y, width: l.refreshBtn.minX - pad - 8, height: 22)
         y += 32
 
         // Hero Telemetry Card
@@ -643,9 +702,16 @@ final class PanelView: NSView {
         l.heroSub = NSRect(x: hx, y: y + 11, width: cardInner - 104, height: 15)
         l.heroCost = NSRect(x: pad + inner - cardPad - 100, y: y + 9, width: 100, height: 20)
         l.heroValue = NSRect(x: hx, y: y + 29, width: cardInner, height: 40)
-        l.heroLocal = NSRect(x: hx, y: y + 76, width: cardInner, height: 18)
-        l.hero = NSRect(x: pad, y: heroTop, width: inner, height: 102)
-        y = l.hero.maxY + 10
+        var heroY = y + 73
+        if hasHeroMix {
+            l.heroMix = NSRect(x: hx, y: heroY, width: cardInner, height: 4)
+            heroY += 12
+        } else {
+            heroY += 3
+        }
+        l.heroLocal = NSRect(x: hx, y: heroY, width: cardInner, height: 18)
+        l.hero = NSRect(x: pad, y: heroTop, width: inner, height: l.heroLocal.maxY - heroTop + 8)
+        y = l.hero.maxY + (data.compactMode ? 8 : 10)
 
         // Progress Card: Mini-Leaderboard Ladder + 7-Day Average in one unified telemetry card
         let progTop = y
@@ -734,18 +800,30 @@ final class PanelView: NSView {
             y = l.monthCard.maxY + 10
         }
 
-        // Today's Models Card (with inline proportional bars)
+        // Today's Models / Tools Card (with inline proportional bars & optional Models|Tools toggle)
         do {
             let modTop = y
-            l.modelCaption = NSRect(x: px, y: modTop + 10, width: cardInner - 92, height: 15)
-            l.modelValue = NSRect(x: px + cardInner - 92, y: modTop + 10, width: 92, height: 15)
+            if !data.todayClients.isEmpty {
+                let swFont = NSFont.systemFont(ofSize: 9.5, weight: .semibold)
+                let w1 = ceil(measure(t("panel.tabModels"), font: swFont).width) + 14
+                let w2 = ceil(measure(t("panel.tabTools"), font: swFont).width) + 14
+                let swW = w1 + w2 + 4
+                l.dimSwitch = NSRect(x: px + cardInner - swW, y: modTop + 8, width: swW, height: 18)
+                l.modelCaption = NSRect(x: px, y: modTop + 10, width: cardInner - swW - 8, height: 15)
+                l.modelValue = .zero
+            } else {
+                l.dimSwitch = .zero
+                l.modelCaption = NSRect(x: px, y: modTop + 10, width: cardInner - 92, height: 15)
+                l.modelValue = NSRect(x: px + cardInner - 92, y: modTop + 10, width: 92, height: 15)
+            }
             let rowStartY = modTop + 31
             let rowH: CGFloat = 23
-            l.modelRows = slices.indices.map {
+            let visibleCount = data.compactMode ? min(slices.count, 3) : slices.count
+            l.modelRows = (0..<visibleCount).map {
                 NSRect(x: pad + 6, y: rowStartY + CGFloat($0) * rowH,
                        width: inner - 12, height: rowH - 2)
             }
-            let contentH = max(1, CGFloat(slices.count)) * rowH
+            let contentH = max(1, CGFloat(visibleCount)) * rowH
             l.modelsCard = NSRect(x: pad, y: modTop, width: inner, height: 31 + contentH + 8)
             y = l.modelsCard.maxY + 10
         }
@@ -780,6 +858,7 @@ final class PanelView: NSView {
             out.append((grow ? rect.insetBy(dx: -4, dy: -3) : rect, action))
         }
         add(l.title, .profile)
+        add(l.refreshBtn, .refresh, grow: false)
         add(l.history, .history, grow: false)
         add(l.gear, .menuPage, grow: false)
         add(l.hero, .chart(.today), grow: false)
@@ -791,6 +870,9 @@ final class PanelView: NSView {
         }
         if hasWeekBars {
             add(l.weekCard, .history, grow: false)
+        }
+        if l.dimSwitch != .zero {
+            add(l.dimSwitch, .toggleDimension, grow: false)
         }
         if !l.modelRows.isEmpty {
             add(l.modelsCard, .chart(.today), grow: false)
@@ -861,10 +943,12 @@ final class PanelView: NSView {
         }
         switch hits[i].1 {
         case .profile: return t("hint.profile")
+        case .refresh: return t("hint.refreshNow")
         case .menuPage: return t("hint.menu")
         case .history: return t("hint.contrib")
         case .chart(let scope):
             return scope == .today ? t("hint.chartToday") : t("hint.chartLifetime")
+        case .toggleDimension: return t("hint.toggleDimension")
         case .setRank: return t("hint.switchBoard")
         case .readToken: return t("hint.fixReadToken")
         case .submit: return t("hint.submit")
@@ -912,12 +996,14 @@ final class PanelView: NSView {
         text(name, in: nameRect, font: titleFont)
         chevron(after: name, font: titleFont, in: nameRect)
 
-        for (rect, sym) in [(l.history, "calendar"), (l.gear, "ellipsis")] {
+        for (rect, sym, spin) in [(l.refreshBtn, "arrow.clockwise", data.serverLoading),
+                                  (l.history, "calendar", false),
+                                  (l.gear, "ellipsis", false)] {
             let isHov = hoveredRect == rect
             fill(rect, radius: 7, colour: isHov ? panelSurfaceHover : panelSurface)
             stroke(rect, radius: 7, colour: panelBorder, width: 0.75)
-            icon(sym, in: rect, size: 12.5,
-                 colour: isHov ? .labelColor : .secondaryLabelColor)
+            icon(sym, in: rect, size: 12,
+                 colour: spin ? tokensAccentInk : (isHov ? .labelColor : .secondaryLabelColor))
         }
     }
 
@@ -981,6 +1067,30 @@ final class PanelView: NSView {
 
         // Hero big token number
         text(available ? fmtTokens(data.todayTokens) : "—", in: l.heroValue, font: heroFont)
+
+        // Optional segmented token composition strip (Input / Output / Cache / Reasoning)
+        if hasHeroMix, let comp = data.todayComposition, l.heroMix != .zero {
+            let mix = l.heroMix
+            fill(mix, radius: 2, colour: panelTrack)
+            let parts: [(Double, NSColor)] = [
+                (comp.input, chartPalette[0]),
+                (comp.output, chartPalette[1]),
+                (comp.cache, tokensAccentBright),
+                (comp.reasoning, chartPalette[4]),
+            ].filter { $0.0 > 0.005 }
+            if let cg = NSGraphicsContext.current?.cgContext {
+                cg.saveGState()
+                NSBezierPath(roundedRect: mix, xRadius: 2, yRadius: 2).addClip()
+                var mx = mix.minX
+                for (i, part) in parts.enumerated() {
+                    let segW = i == parts.count - 1 ? (mix.maxX - mx) : max(3, mix.width * CGFloat(part.0) - 1.5)
+                    part.1.setFill()
+                    NSRect(x: mx, y: mix.minY, width: segW, height: mix.height).fill()
+                    mx += segW + 1.5
+                }
+                cg.restoreGState()
+            }
+        }
 
         // Subtle divider above local live strip
         fill(NSRect(x: l.hero.minX + 12, y: l.heroLocal.minY - 5,
@@ -1383,6 +1493,21 @@ final class PanelView: NSView {
         text(cap, in: l.weekCaption, font: captionFont, colour: .secondaryLabelColor)
         chevron(after: cap, font: captionFont, in: l.weekCaption)
 
+        if let wow = data.weekOverWeekDelta, data.hasServer {
+            let pct = Int((wow * 100).rounded())
+            let wowStr = pct >= 0 ? "+\(pct)%" : "−\(abs(pct))%"
+            let wf = NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .semibold)
+            let ww = ceil(measure(wowStr, font: wf).width) + 10
+            let capEnd = l.weekCaption.minX + ceil(measure(cap, font: captionFont).width) + 18
+            if capEnd + ww <= l.weekValue.minX - 4 {
+                let pr = NSRect(x: capEnd, y: l.weekCaption.minY - 1, width: ww, height: 15)
+                let col: NSColor = pct >= 0 ? tokensAccentInk : .systemOrange
+                fill(pr, radius: 7.5, colour: col.withAlphaComponent(0.14))
+                text(wowStr, in: NSRect(x: pr.minX, y: pr.minY + 1.5, width: ww, height: 12),
+                     font: wf, colour: col, align: .center)
+            }
+        }
+
         ensureWeekFormatters()
         let short = weekShortFmt
         let narrow = weekNarrowFmt
@@ -1452,15 +1577,32 @@ final class PanelView: NSView {
         let s = slices
         let total = max(1.0, s.reduce(0.0) { $0 + Double($1.tokens) })
         let peak = max(1.0, s.map { Double($0.tokens) }.max() ?? 1.0)
-        let cap = caption(t("panel.modelsToday"))
+        let cap = caption(showingClients ? t("panel.toolsToday") : t("panel.modelsToday"))
         text(cap, in: l.modelCaption, font: captionFont, colour: .secondaryLabelColor)
         chevron(after: cap, font: captionFont, in: l.modelCaption)
-        text(caption(data.modelsAreServer ? t("panel.allDevices") : t("panel.thisMacOnly")),
-             in: l.modelValue, font: captionFont, colour: .tertiaryLabelColor, align: .right)
+        if l.dimSwitch != .zero {
+            let sw = l.dimSwitch
+            let swFont = NSFont.systemFont(ofSize: 9.5, weight: .semibold)
+            let isHov = hoveredRect == sw
+            fill(sw, radius: 9, colour: isHov ? panelSurfaceHover : panelCard)
+            stroke(sw, radius: 9, colour: isHov ? tokensAccent.withAlphaComponent(0.45) : panelBorder, width: 0.75)
+            let w1 = ceil(measure(t("panel.tabModels"), font: swFont).width) + 14
+            let r1 = NSRect(x: sw.minX + 2, y: sw.minY + 2, width: w1, height: sw.height - 4)
+            let r2 = NSRect(x: r1.maxX, y: sw.minY + 2, width: sw.maxX - 2 - r1.maxX, height: sw.height - 4)
+            let activeRect = showingClients ? r2 : r1
+            fill(activeRect, radius: 7, colour: tokensAccent)
+            text(t("panel.tabModels"), in: NSRect(x: r1.minX, y: r1.minY + 1, width: r1.width, height: 12),
+                 font: swFont, colour: showingClients ? .secondaryLabelColor : onAccent(tokensAccent), align: .center)
+            text(t("panel.tabTools"), in: NSRect(x: r2.minX, y: r2.minY + 1, width: r2.width, height: 12),
+                 font: swFont, colour: showingClients ? onAccent(tokensAccent) : .secondaryLabelColor, align: .center)
+        } else {
+            text(caption(data.modelsAreServer ? t("panel.allDevices") : t("panel.thisMacOnly")),
+                 in: l.modelValue, font: captionFont, colour: .tertiaryLabelColor, align: .right)
+        }
         if s.isEmpty {
-            text(t(data.hasServer ? "panel.noModels" : "panel.waitingServer"),
+            text(t(data.hasServer ? (showingClients ? "panel.noTools" : "panel.noModels") : "panel.waitingServer"),
                  in: NSRect(x: l.modelCaption.minX, y: l.modelCaption.maxY + 8,
-                            width: l.modelCaption.width + l.modelValue.width, height: 16),
+                            width: l.modelsCard.width - 24, height: 16),
                  font: smallFont, colour: .secondaryLabelColor)
         }
         for (i, slice) in s.enumerated() where l.modelRows.indices.contains(i) {
@@ -1568,6 +1710,10 @@ final class PanelView: NSView {
         text(title,
              in: NSRect(x: sx + 17, y: l.submit.midY - 8, width: tw + 4, height: 16),
              font: buttonFont, colour: fg, align: .left)
+        if enabled && data.hasUnsubmittedLocal {
+            let dot = NSRect(x: l.submit.maxX - 9, y: l.submit.minY + 3, width: 6, height: 6)
+            fill(dot, radius: 3, colour: NSColor(srgbRed: 126 / 255, green: 248 / 255, blue: 204 / 255, alpha: 1))
+        }
     }
 
     // MARK: Interaction
@@ -1588,7 +1734,20 @@ final class PanelView: NSView {
         if let hit = data.todayCacheRate {
             heroTip += "\n" + t("panel.cacheHit", Int((hit * 100).rounded()))
         }
+        if hasHeroMix {
+            heroTip += "\n" + t("panel.tokenMixTip",
+                                fmtTokens(data.todayInput), fmtTokens(data.todayOutput),
+                                fmtTokens(data.todayCache), fmtTokens(data.todayReasoning))
+        }
         tooltip(l.hero, heroTip)
+        if data.hasUnsubmittedLocal {
+            tooltip(l.submit, t("panel.unsubmittedTip", fmtTokens(data.unsubmittedLocalDelta)))
+        }
+        if hasWeekBars, let wow = data.weekOverWeekDelta {
+            let pct = Int((wow * 100).rounded())
+            let wowStr = pct >= 0 ? "+\(pct)%" : "−\(abs(pct))%"
+            tooltip(l.weekCaption, t("panel.wowTip", wowStr))
+        }
         var rankTip = t("panel.rankDetail")
         if let st = data.primary, let below = st.below, st.tokens >= below.tokens {
             rankTip += "\n" + t("panel.behindYou", below.rank, below.username,
@@ -1733,9 +1892,19 @@ final class PanelContainer: NSView {
     required init?(coder: NSCoder) { fatalError("not loaded from a nib") }
 
     private func applyPage() {
+        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         main.isHidden = page != .main
         actions.isHidden = page != .menu
         needsLayout = true
+        if !reduced && window != nil {
+            let active = page == .main ? main : actions
+            active.wantsLayer = true
+            active.alphaValue = 0
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.15
+                active.animator().alphaValue = 1
+            }
+        }
     }
 
     var fittingHeight: CGFloat {
@@ -1842,6 +2011,7 @@ final class DropdownPanel: NSObject {
         frame: NSRect(x: 0, y: 0, width: PanelView.width, height: 200))
     private var built = false
     private var closedAt: Date?
+    private var keyMonitor: Any?
     /// The last data applied, so a page turn can resize without waiting for the
     /// next refresh to hand the numbers over again.
     private var current = PanelData()
@@ -1914,6 +2084,49 @@ final class DropdownPanel: NSObject {
         NSApp.activate(ignoringOtherApps: true)
         popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxY)
         view.main.animateAvgIn()
+        installKeyMonitor()
+    }
+
+    private func installKeyMonitor() {
+        removeKeyMonitor()
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, self.popover.isShown else { return event }
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            // Escape closes the panel.
+            if event.keyCode == 53 {
+                self.close()
+                return nil
+            }
+            // Tab flips Today / All-time board on the main page.
+            if event.keyCode == 48 && flags.isEmpty && self.view.page == .main {
+                let next: RankMode = self.current.primaryMode == .today ? .allTime : .today
+                self.onAction?(.setRank(next))
+                return nil
+            }
+            if flags == .command, let ch = event.charactersIgnoringModifiers?.lowercased() {
+                switch ch {
+                case "r":
+                    self.onAction?(.refresh)
+                    return nil
+                case "s":
+                    self.onAction?(.submit)
+                    return nil
+                case ",":
+                    self.turn(to: self.view.page == .main ? .menu : .main)
+                    return nil
+                default:
+                    break
+                }
+            }
+            return event
+        }
+    }
+
+    private func removeKeyMonitor() {
+        if let m = keyMonitor {
+            NSEvent.removeMonitor(m)
+            keyMonitor = nil
+        }
     }
 
     /// Refreshes in place; a refresh landing while the panel is open should move
@@ -2023,6 +2236,7 @@ final class DropdownPanel: NSObject {
 extension DropdownPanel: NSPopoverDelegate {
     func popoverDidClose(_ notification: Notification) {
         closedAt = Date()
+        removeKeyMonitor()
         view.main.stopAvgAnimation()
     }
 }

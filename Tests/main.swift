@@ -153,6 +153,27 @@ expect(looksLikeReadToken("tkr_abc123"), "valid tkr_ prefix")
 expect(!looksLikeReadToken("tkr_"), "bare prefix rejected")
 expect(!looksLikeReadToken("ghp_12345"), "other prefix flagged")
 
+// Token composition bar proportions.
+let comp = computeTokenComposition(input: 100, output: 100, cacheRead: 700, cacheWrite: 100, reasoning: 0)
+expect(comp != nil && abs(comp!.input - 0.1) < 0.001 && abs(comp!.cache - 0.8) < 0.001, "normalised token mix")
+expect(computeTokenComposition(input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0) == nil, "empty token mix returns nil")
+
+// Week-over-week 7-day trend delta.
+let wowDaily: [String: Int] = [
+    "2026-12-08": 200, "2026-12-07": 200, "2026-12-06": 200, // current 7d = 600
+    "2026-12-01": 150, "2026-11-30": 150, "2026-11-29": 100, // prior 7d = 400
+]
+let wow = computeWeekOverWeekDelta(dailyTokens: wowDaily, todayKey: "2026-12-08")
+expect(wow != nil && abs(wow! - 0.5) < 0.001, "week-over-week +50%")
+expect(computeWeekOverWeekDelta(dailyTokens: ["2026-12-08": 200], todayKey: "2026-12-08") == nil, "no prior week returns nil")
+
+// Daily budget notification threshold gating (at most once per severity per day).
+expect(budgetAlertThreshold(severity: 0, lastNotifiedSeverity: 0, todayKey: "2026-12-08", lastNotifiedDay: "") == nil, "under budget never alerts")
+expect(budgetAlertThreshold(severity: 1, lastNotifiedSeverity: 0, todayKey: "2026-12-08", lastNotifiedDay: "") == 1, "first 100% alert fires")
+expect(budgetAlertThreshold(severity: 1, lastNotifiedSeverity: 1, todayKey: "2026-12-08", lastNotifiedDay: "2026-12-08") == nil, "duplicate 100% alert suppressed")
+expect(budgetAlertThreshold(severity: 2, lastNotifiedSeverity: 1, todayKey: "2026-12-08", lastNotifiedDay: "2026-12-08") == 2, "escalation to 150% fires")
+expect(budgetAlertThreshold(severity: 1, lastNotifiedSeverity: 2, todayKey: "2026-12-09", lastNotifiedDay: "2026-12-08") == 1, "new UTC day resets alert")
+
 // SHA256SUMS.txt parser.
 let sampleHash = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"
 let sums = "\(sampleHash)  TokensBar.app.zip\n"
