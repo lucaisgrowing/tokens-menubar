@@ -1670,9 +1670,10 @@ final class Controller: NSObject, NSMenuDelegate {
     }
 
     private func checkForUpdates(announce: Bool) {
+        guard !checkingUpdate else { return }
         if announce {
             checkingUpdate = true
-            transient = t("update.checking")
+            note(t("update.checking"), kind: .info)
             render()
         }
         Updates.check { [weak self] info in
@@ -1680,16 +1681,34 @@ final class Controller: NSObject, NSMenuDelegate {
             self.checkingUpdate = false
             self.update = info
             if announce {
+                if let info, info.isNewer {
+                    self.note(t("update.available", info.latest, info.current), kind: .success)
+                    self.render()
+                    self.clearTransient(after: 20)
+                    // Jump straight into the release-notes & hot-update dialog so
+                    // clicking "Check for Updates…" never feels unresponsive.
+                    self.beginInstall(info)
+                    return
+                }
                 let message: String
+                let kind: PanelNotice
                 if let info {
-                    message = info.isNewer
-                        ? t("update.available", info.latest, info.current)
-                        : t("update.upToDate", info.current)
+                    message = t("update.upToDate", info.current)
+                    kind = .success
                 } else {
                     message = t("update.failed")
+                    kind = .failure
                 }
-                self.note(message, kind: .info)
+                self.note(message, kind: kind)
                 self.render()
+                if DropdownPanel.shared.isShown {
+                    DropdownPanel.shared.flashNotice(message, kind: kind)
+                } else {
+                    NSApp.activate(ignoringOtherApps: true)
+                    let alert = NSAlert()
+                    alert.messageText = message
+                    alert.runModal()
+                }
                 self.clearTransient(after: 20)
                 return
             }

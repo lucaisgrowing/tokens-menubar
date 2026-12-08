@@ -191,6 +191,8 @@ expect(!summarized.contains("Universal binary"), "stops before Build/Install boi
 expect(canHotReplaceBundle(atPath: "/Applications/TokensBar.app"), "allows hot replace in /Applications")
 expect(canHotReplaceBundle(atPath: "/Users/me/tokens-menubar/TokensBar.app"), "allows hot replace in user folder")
 expect(!canHotReplaceBundle(atPath: "/Volumes/TokensBar/TokensBar.app"), "blocks hot replace on mounted DMG volume")
+expect(parseGitHubReleaseTag(from: URL(string: "https://github.com/lucaisgrowing/tokens-menubar/releases/tag/v1.13.1")!) == "v1.13.1", "extract tag from release redirect URL")
+expect(parseGitHubReleaseTag(from: URL(string: "https://github.com/lucaisgrowing/tokens-menubar/releases")!) == nil, "reject non-tag URL")
 
 // SHA256SUMS.txt parser.
 let sampleHash = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"

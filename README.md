@@ -23,12 +23,12 @@
 
 Plain Swift, compiled with `swiftc`. No Xcode project, no dependencies beyond system frameworks.
 
-## What's new in 1.13.1
+## What's new in 1.13.2
 
-- **Seamless In-App Hot Updates**: Inline update banner with live download progress bar directly in the main panel, scrollable release-notes preview before restarting, and native macOS administrator elevation when `/Applications` is read-only.
-- **1.13.0 Highlights**: Unified elevated card popovers & ocean-teal heatmap, redesigned obsidian-teal Share Card, `Models | Tools` switcher, Input / Output / Cache / Reasoning strip, 7-day WoW trend pill, icon-only mode & budget ring, daily budget alerts, Compact mode, `⌥⇧T` global shortcut, and Retina **`TokensBar.dmg`** installer.
+- **Reliable "Check for Updates…" & Hot-Update UX**: Clicking "Check for Updates…" from Actions & Settings now opens the release-notes & hot-update dialog directly when a newer release exists, shows a clear floating toast when up to date or offline, and falls back to the unthrottled `/releases/latest` redirect whenever `api.github.com` hits a 403 rate limit.
+- **1.13.0–1.13.1 Highlights**: Inline main-panel update banner with live download progress bar and privileged `/Applications` swap, unified elevated card popovers & ocean-teal heatmap, redesigned obsidian-teal Share Card, `Models | Tools` switcher, Token mix & 7-day WoW trend, icon-only mode & budget ring, daily budget alerts, Compact mode, `⌥⇧T` global shortcut, and Retina **`TokensBar.dmg`** installer.
 
-[Download v1.13.1](https://github.com/lucaisgrowing/tokens-menubar/releases/tag/v1.13.1) · [Full changelog](CHANGELOG.md)
+[Download v1.13.2](https://github.com/lucaisgrowing/tokens-menubar/releases/tag/v1.13.2) · [Full changelog](CHANGELOG.md)
 
 The README images below are 2× native AppKit offscreen renders of **TokensBar 1.12.0** on macOS, using synthetic `demo-user` API/CLI data—not a real account or Linux mockup. The diagnostic renderer uses a fixed backing surface in place of the live popover material. English and Chinese images are rendered separately. [Reproduction and verification](docs/SCREENSHOTS.md).
 
@@ -164,7 +164,7 @@ For private accounts, create a **read token** in tokens.ci Settings, then choose
 
 ### Offline checks
 
-Run `Tests/run.sh` with Swift installed. This tests the actual Foundation parser/formatting/error helpers; it needs neither a CLI login nor a live API. The v1.13.1 macOS release workflow passes those 140 checks plus 10 native light/dark accent and contrast checks with a blue system preference, universal AppKit/Carbon/Security compilation, bundle metadata checks and ad-hoc signature verification. The separate README snapshot workflow renders the published binary on macOS with synthetic local data. Neither replaces interactive UI, Keychain, private-account or real-CLI testing; those checks remain manual. Use `./build.sh --universal` and `--panel-probe` when checking changes on a Mac.
+Run `Tests/run.sh` with Swift installed. This tests the actual Foundation parser/formatting/error helpers; it needs neither a CLI login nor a live API. The v1.13.2 macOS release workflow passes those 142 checks plus 10 native light/dark accent and contrast checks with a blue system preference, universal AppKit/Carbon/Security compilation, bundle metadata checks and ad-hoc signature verification. The separate README snapshot workflow renders the published binary on macOS with synthetic local data. Neither replaces interactive UI, Keychain, private-account or real-CLI testing; those checks remain manual. Use `./build.sh --universal` and `--panel-probe` when checking changes on a Mac.
 
 ## Configuration
 

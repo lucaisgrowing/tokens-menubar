@@ -52,27 +52,57 @@ enum Updates {
         req.setValue("TokensBar/\(currentVersion)", forHTTPHeaderField: "User-Agent")
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         session.dataTask(with: req) { data, resp, _ in
-            guard let data, (resp as? HTTPURLResponse)?.statusCode == 200,
-                  let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let tag = o["tag_name"] as? String
-            else { return queue.async { done(nil) } }
-            let page = o["html_url"] as? String ?? "https://github.com/\(repo)/releases/latest"
-            let assets = o["assets"] as? [[String: Any]] ?? []
-            // The zip the release workflow attaches, by exact name: a release can
-            // carry other files, and the installer must not download one of those.
-            let asset = assets
-                .first { $0["name"] as? String == "TokensBar.app.zip" }
-                .flatMap { $0["browser_download_url"] as? String }
-                .flatMap(URL.init(string:))
-            let checksumAsset = assets
-                .first { $0["name"] as? String == "SHA256SUMS.txt" }
-                .flatMap { $0["browser_download_url"] as? String }
-                .flatMap(URL.init(string:))
-            let notes = (o["body"] as? String) ?? ""
+            if let data, (resp as? HTTPURLResponse)?.statusCode == 200,
+               let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let tag = o["tag_name"] as? String {
+                let page = o["html_url"] as? String ?? "https://github.com/\(repo)/releases/latest"
+                let assets = o["assets"] as? [[String: Any]] ?? []
+                let asset = assets
+                    .first { $0["name"] as? String == "TokensBar.app.zip" }
+                    .flatMap { $0["browser_download_url"] as? String }
+                    .flatMap(URL.init(string:))
+                let checksumAsset = assets
+                    .first { $0["name"] as? String == "SHA256SUMS.txt" }
+                    .flatMap { $0["browser_download_url"] as? String }
+                    .flatMap(URL.init(string:))
+                let notes = (o["body"] as? String) ?? ""
+                let current = currentVersion
+                let info = UpdateInfo(latest: tag, current: current, url: page, asset: asset,
+                                      checksumAsset: checksumAsset, notes: notes,
+                                      isNewer: isNewer(tag, than: current))
+                return queue.async { done(info) }
+            }
+            // Fallback when api.github.com is rate-limited (403) or unreachable:
+            // resolve the web redirect `/releases/latest` -> `/releases/tag/vX.Y.Z`,
+            // which carries no 60 req/hr API rate limit.
+            checkViaWebRedirect(on: queue, done)
+        }.resume()
+    }
+
+    private static func checkViaWebRedirect(on queue: DispatchQueue,
+                                            _ done: @escaping (UpdateInfo?) -> Void) {
+        guard let url = URL(string: "https://github.com/\(repo)/releases/latest") else {
+            return queue.async { done(nil) }
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "HEAD"
+        req.timeoutInterval = 20
+        req.setValue("TokensBar/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+        session.dataTask(with: req) { _, resp, _ in
+            guard let finalURL = resp?.url,
+                  let tag = parseGitHubReleaseTag(from: finalURL) else {
+                return queue.async { done(nil) }
+            }
+            let base = "https://github.com/\(repo)/releases/download/\(tag)"
             let current = currentVersion
-            let info = UpdateInfo(latest: tag, current: current, url: page, asset: asset,
-                                  checksumAsset: checksumAsset, notes: notes,
-                                  isNewer: isNewer(tag, than: current))
+            let info = UpdateInfo(
+                latest: tag,
+                current: current,
+                url: finalURL.absoluteString,
+                asset: URL(string: "\(base)/TokensBar.app.zip"),
+                checksumAsset: URL(string: "\(base)/SHA256SUMS.txt"),
+                notes: "",
+                isNewer: isNewer(tag, than: current))
             queue.async { done(info) }
         }.resume()
     }

@@ -321,6 +321,15 @@ func canHotReplaceBundle(atPath path: String) -> Bool {
     !path.isEmpty && !path.hasPrefix("/Volumes/")
 }
 
+/// Extracts a release tag (e.g. `v1.13.1`) from a GitHub release URL such as
+/// `https://github.com/owner/repo/releases/tag/v1.13.1`.
+func parseGitHubReleaseTag(from url: URL) -> String? {
+    let parts = url.pathComponents
+    guard let idx = parts.firstIndex(of: "tag"), idx + 1 < parts.count else { return nil }
+    let tag = parts[idx + 1].trimmingCharacters(in: .whitespacesAndNewlines)
+    return tag.isEmpty ? nil : tag
+}
+
 struct CLIVersionParser {
     /// Extracts semantic version from `tokens --version` output like `tokens 27.4.1`.
     static func parse(_ raw: String) -> String? {

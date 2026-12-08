@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.13.2
+
+### Fixed
+- **Visible feedback & direct install on "Check for Updates…"**: Clicking "Check for Updates…" from Actions & Settings now immediately opens the release-notes & hot-update dialog when a newer version is found, and shows a clear floating toast (or alert from the right-click menu) when already up to date or if the check fails — fixing the silent/no-reaction feel on the Actions page.
+- **GitHub API 403 rate-limit fallback**: If `api.github.com` returns 403 (shared IP / VPN rate limit), `Updates.check` automatically falls back to resolving the unthrottled `https://github.com/lucaisgrowing/tokens-menubar/releases/latest` redirect so update checks never silently fail.
+- Expand offline pure-Swift regression suite from 140 to 142 assertions. Bundle version 1.13.2 (build 23).
+
 ## 1.13.1
 
 ### Improved

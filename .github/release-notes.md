@@ -1,22 +1,20 @@
-## TokensBar 1.13.1
+## TokensBar 1.13.2
 
 ### Highlights / 主要更新
 
-- **Inline Hot-Update Banner & Live Progress**: Surfaces an inline update banner directly inside the main panel (plus a badge dot on `⋯`) when a new version is available, showing live download progress (`%` + fill bar) right up to automatic relaunch.
-- **In-App Release Notes Preview**: Displays the release's highlights inside a scrollable view in the confirmation dialog before installing.
-- **Privileged `/Applications` Hot-Replace**: Uses native macOS administrator elevation when `/Applications` is read-only for the current user, then relaunches the updated app directly into your menu bar session.
+- **Instant Feedback on "Check for Updates…"**: Clicking "Check for Updates…" from Actions & Settings now jumps straight into the release-notes & hot-update dialog when a new version is found, and pops a visible banner (or alert from the right-click menu) when up to date or offline.
+- **GitHub API 403 Rate-Limit Fallback**: Falls back to the unthrottled `/releases/latest` web redirect whenever `api.github.com` hits the 60 req/hr unauthenticated limit, so update checks work reliably behind VPNs and shared IPs.
 
-- **主面板内嵌热更新横幅与实时下载进度**：有新版本时直接在主面板顶部浮现「发现新版本 · 立即更新」横幅（同时在 `⋯` 按钮亮起提示点），下载阶段实时显示百分比与进度条并自动热重启。
-- **内置更新日志预览**：安装确认弹窗内直接展示新版本更新亮点，看清改了什么再一键重启。
-- **支持 `/Applications` 管理员提权热替换**：即使 `/Applications` 对当前账号只读，也可通过 macOS 原生管理员授权完成原地替换并自动拉回当前用户的菜单栏。
+- **修复「检查更新」在设置页看似无反应的问题**：在操作与设置页点击「检查更新」后，发现新版本直接弹出更新说明与热更新确认框；已是最新或网络异常时立即弹出醒目浮层提示（右键菜单触发则弹窗提示）。
+- **新增 GitHub API 403 限流兜底**：当 `api.github.com` 触发未登录每小时 60 次限流时，自动回退解析无频率限制的 `/releases/latest` 重定向地址，VPN / 共享出口 IP 下也能稳定检查更新。
 
-[Full changelog / 完整更新日志](https://github.com/lucaisgrowing/tokens-menubar/blob/v1.13.1/CHANGELOG.md)
+[Full changelog / 完整更新日志](https://github.com/lucaisgrowing/tokens-menubar/blob/v1.13.2/CHANGELOG.md)
 
 ## Build and verification / 构建与验证
 
-Universal binary (arm64 + x86_64), macOS 13+. This workflow runs the 140 pure-Swift assertions and 10 native light/dark palette/contrast checks under a blue system-accent preference, compiles the full AppKit/Carbon/Security app on macOS, verifies both CPU slices, bundle metadata and the ad-hoc signature, and packages both `TokensBar.dmg` and `TokensBar.app.zip` before publishing.
+Universal binary (arm64 + x86_64), macOS 13+. This workflow runs the 142 pure-Swift assertions and 10 native light/dark palette/contrast checks under a blue system-accent preference, compiles the full AppKit/Carbon/Security app on macOS, verifies both CPU slices, bundle metadata and the ad-hoc signature, and packages both `TokensBar.dmg` and `TokensBar.app.zip` before publishing.
 
-由 macOS GitHub Actions 构建；发布前运行 140 项纯 Swift 断言和 10 项原生浅深色调色／对比度检查（系统强调色设为蓝色）、完整编译并校验双架构、包信息和 ad-hoc 签名，同时产出 `TokensBar.dmg` 与 `TokensBar.app.zip`。
+由 macOS GitHub Actions 构建；发布前运行 142 项纯 Swift 断言和 10 项原生浅深色调色／对比度检查（系统强调色设为蓝色）、完整编译并校验双架构、包信息和 ad-hoc 签名，同时产出 `TokensBar.dmg` 与 `TokensBar.app.zip`。
 
 ## Install / 安装
 
