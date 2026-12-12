@@ -1,20 +1,24 @@
-## TokensBar 1.13.2
+## TokensBar 1.14.0
 
 ### Highlights / 主要更新
 
-- **Instant Feedback on "Check for Updates…"**: Clicking "Check for Updates…" from Actions & Settings now jumps straight into the release-notes & hot-update dialog when a new version is found, and pops a visible banner (or alert from the right-click menu) when up to date or offline.
-- **GitHub API 403 Rate-Limit Fallback**: Falls back to the unthrottled `/releases/latest` web redirect whenever `api.github.com` hits the 60 req/hr unauthenticated limit, so update checks work reliably behind VPNs and shared IPs.
+- **Native macOS Liquid Glass Redesign**: Rebuilt the main panel, Settings page, Model/Tool distribution donut, and annual contribution heatmap in native SwiftUI Liquid Glass (`FloatingGlassWindow` + `.glassEffect` + `GlassEffectContainer`), with luminous pastel accents, micro-aurora glow, single-layer dark inset reading cards (No Glass-on-Glass), and full 4-state OS/Accessibility fallbacks.
+- **Live Glass Effect Controls**: Switch between **Frosted** (behind-window blur that softens bright white documents) and **Pure** (unblurred `.glassEffect(.clear)` optical refraction), and drag the real-time **0%–100% Scrim Depth** slider in Settings.
+- **Top Version Badge & Update Banners**: Update-check and status notices now appear cleanly at the top of the panel right below the header, with a clickable `v1.14.0` version badge in the top-right corner of Settings.
+- **Unified Panel-First Menu Bar**: Removed the legacy right-click plain `NSMenu` fallback; all controls live cleanly inside the Liquid Glass panel (`⋯`).
 
-- **修复「检查更新」在设置页看似无反应的问题**：在操作与设置页点击「检查更新」后，发现新版本直接弹出更新说明与热更新确认框；已是最新或网络异常时立即弹出醒目浮层提示（右键菜单触发则弹窗提示）。
-- **新增 GitHub API 403 限流兜底**：当 `api.github.com` 触发未登录每小时 60 次限流时，自动回退解析无频率限制的 `/releases/latest` 重定向地址，VPN / 共享出口 IP 下也能稳定检查更新。
+- **原生 macOS Liquid Glass 全面视觉重构**：遵循 `Liquid-Glass-Design-Spec` 重构主面板、设置页、模型/工具分布环图与年度贡献热力图；采用无边框透明悬浮窗、`.glassEffect` + `GlassEffectContainer` 光学编组、荧光柔和色板、暗色微极光与单层暗色内嵌卡（拒绝玻璃叠玻璃），完整支持 macOS 26+ 原生玻璃 / 旧系统材质 / 降低透明度 / 减弱动态效果四态降级。
+- **实时「玻璃效果」调节**：设置页新增 **磨砂 / 清透** 材质切换（磨砂柔化背后白色文档防透字 vs 纯清透光学折射）以及 **0%–100% 连续底色浓度滑块**，拖动实时生效并自动持久化。
+- **顶部版本胶囊与通知横幅**：版本检查与提交反馈移至顶栏正下方，设置页右上角常驻可点击版本号胶囊；底部左侧胶囊专注显示同步时间与估算状态。
+- **精简菜单栏交互**：移除菜单栏图标右键弹出旧版简易文本菜单，所有功能与设置统一收口在液态玻璃面板中。
 
-[Full changelog / 完整更新日志](https://github.com/lucaisgrowing/tokens-menubar/blob/v1.13.2/CHANGELOG.md)
+[Full changelog / 完整更新日志](https://github.com/lucaisgrowing/tokens-menubar/blob/v1.14.0/CHANGELOG.md)
 
 ## Build and verification / 构建与验证
 
-Universal binary (arm64 + x86_64), macOS 13+. This workflow runs the 142 pure-Swift assertions and 10 native light/dark palette/contrast checks under a blue system-accent preference, compiles the full AppKit/Carbon/Security app on macOS, verifies both CPU slices, bundle metadata and the ad-hoc signature, and packages both `TokensBar.dmg` and `TokensBar.app.zip` before publishing.
+Universal binary (arm64 + x86_64), macOS 13+. This workflow runs the 151 pure-Swift assertions and 10 native light/dark palette/contrast checks under a blue system-accent preference, compiles the full SwiftUI/AppKit/Carbon/Security app on macOS, verifies both CPU slices, bundle metadata and the ad-hoc signature, and packages both `TokensBar.dmg` and `TokensBar.app.zip` before publishing.
 
-由 macOS GitHub Actions 构建；发布前运行 142 项纯 Swift 断言和 10 项原生浅深色调色／对比度检查（系统强调色设为蓝色）、完整编译并校验双架构、包信息和 ad-hoc 签名，同时产出 `TokensBar.dmg` 与 `TokensBar.app.zip`。
+由 macOS GitHub Actions 构建；发布前运行 151 项纯 Swift 断言和 10 项原生浅深色调色／对比度检查（系统强调色设为蓝色）、完整编译并校验双架构、包信息和 ad-hoc 签名，同时产出 `TokensBar.dmg` 与 `TokensBar.app.zip`。
 
 ## Install / 安装
 

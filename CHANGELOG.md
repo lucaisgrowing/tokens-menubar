@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.14.0
+
+### Liquid Glass UI Redesign
+- **Native macOS Liquid Glass architecture (`LiquidGlass.swift`, `LiquidGlassPanel.swift`)**: Rebuild the main telemetry panel, Actions & Settings page, Model/Tool distribution chart (`Chart.swift`), and annual contribution heatmap (`Heatmap.swift`) on a transparent borderless `FloatingGlassWindow` following `Duoasa/Liquid-Glass-Design-Spec` — combining native SwiftUI `.glassEffect` + `GlassEffectContainer` controls, luminous pastel accents, micro-aurora refraction, single-layer dark inset reading cards (No Glass-on-Glass), and full 4-state OS & Accessibility fallbacks (macOS 26+ native glass, macOS 14–15 Material, Reduce Transparency high-contrast solid, Reduce Motion).
+- **Live Glass Effect controls**: Add a real-time **Glass Effect** block in Settings with a **Frosted / Pure** backdrop toggle (behind-window `hudWindow` blur for bright white documents vs. pure optical `.glassEffect(.clear)`) and a smooth **0%–100% Scrim Depth** slider persisted to `config.json` (`glassBlur`, `glassOpacity`).
+- **Top-anchored version badge & update notices**: Move update-check and status feedback banners to the top of the panel right below the header (keeping the bottom-left pill dedicated to fetch timestamp & cost estimate) and place a clickable version badge (`v1.14.0` / `v1.14.0 → vX.Y.Z`) in the top-right corner of Settings.
+- **Streamlined menu bar interaction**: Remove the legacy right-click plain `NSMenu` fallback so clicking the status item opens the Liquid Glass panel cleanly, with all actions and preferences unified on the `⋯` Settings page.
+- Refresh all English and Chinese 2× Retina README screenshots to showcase the Liquid Glass UI.
+- Expand offline pure-Swift regression suite from 142 to 151 assertions (adding `GlassFeatherCurve` curve & continuous-intensity checks). Bundle version 1.14.0 (build 24).
+
 ## 1.13.2
 
 ### Fixed

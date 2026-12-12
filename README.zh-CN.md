@@ -23,14 +23,15 @@
 
 Swift 编写，`swiftc` 直接编译，不需要 Xcode 工程，除了系统框架没有任何依赖。
 
-## 1.13.2 更新了什么
+## 1.14.0 更新了什么
 
-- **修复「检查更新」反馈并新增 GitHub API 403 限流兜底**：在设置页点击「检查更新」发现新版直接弹出更新说明与热更确认框；已是最新或网络失败时立即弹出浮层提示；遇 `api.github.com` 403 限流时自动回退解析无频率限制的 `/releases/latest` 重定向。
-- **1.13.0–1.13.1 亮点**：主面板内嵌热更新横幅与实时下载进度条、`/Applications` 自动提权热替换、二级弹窗全面卡片化 + 深青热力图、深青曜石战绩卡、`模型 | 工具` 切换、Token 构成条与周环比、刘海屏纯图标模式与预算进度环、每日预算通知、紧凑模式、`⌥⇧T` 全局快捷键与 Retina **`TokensBar.dmg`** 安装包。
+- **原生 macOS Liquid Glass 全面视觉重构**：主面板、操作与设置页、模型/工具分布环图与年度贡献热力图全部重构为透明无边框悬浮窗 + 原生 SwiftUI `.glassEffect` + `GlassEffectContainer` 光学编组，搭配荧光柔和色板、暗色微极光、单层暗色内嵌卡与完整四态无障碍/系统降级。
+- **实时玻璃效果调节 & 顶部版本提示**：设置页新增 **磨砂 / 清透** 材质切换与 **0%–100% 连续底色浓度滑块**；版本检查与通知横幅移至顶栏正下方，设置页右上角常驻版本号胶囊；并移除菜单栏右键旧版简易文本菜单。
+- **1.13.x 亮点**：主面板内嵌热更新横幅、实时下载进度条、`/Applications` 自动提权热替换与 GitHub 403 限流兜底、`模型 | 工具` 切换、Token 构成条与周环比、刘海屏纯图标模式与预算进度环、每日预算通知、紧凑模式、`⌥⇧T` 全局快捷键与 Retina **`TokensBar.dmg`** 安装包。
 
-[下载 v1.13.2](https://github.com/lucaisgrowing/tokens-menubar/releases/tag/v1.13.2) · [完整更新日志](CHANGELOG.md)
+[下载 v1.14.0](https://github.com/lucaisgrowing/tokens-menubar/releases/tag/v1.14.0) · [完整更新日志](CHANGELOG.md)
 
-下方图片由 **1.12.0** 源码构建的 App 在 macOS 上通过原生 AppKit 以 2× 像素密度离屏渲染生成，使用虚构的 `demo-user` API／CLI 示例数据，不是真实账号用量，也不是 Linux 近似图。诊断渲染器使用固定底色代替运行时弹层材质，中英文图片分别渲染。[复现方法与验证记录](docs/SCREENSHOTS.md)。
+下方图片由 **1.14.0** 源码构建的 App 在 macOS 上以 2× 像素密度离屏渲染生成，使用虚构的 `demo-user` API／CLI 示例数据，不是真实账号用量，也不是 Linux 近似图；中英文图片分别渲染。[复现方法与验证记录](docs/SCREENSHOTS.md)。
 
 > **Apple silicon：** 建议用 Apple 芯片版 Homebrew 安装原生 **arm64** `tokens` CLI（`brew install owo-network/brew/tokens`）。仅支持 Intel 的 CLI 需要 Rosetta 才能运行；TokensBar 优先选择可用的原生安装，无法启动时会显示原因，而不是只说「提交失败」。
 
@@ -153,7 +154,7 @@ app 是 `LSUIElement`，只在菜单栏出现，没有 Dock 图标和窗口。
 
 ### 离线检查
 
-安装 Swift 后运行 `Tests/run.sh`，测试应用实际使用的 Foundation 解析器、格式化及错误分类，无需 CLI 登录或在线 API。1.13.2 的 macOS 发布流程通过这 142 项检查、10 项原生浅深色强调色／对比度检查（系统强调色设为蓝色）、AppKit／Carbon／Security 双架构完整编译、包信息与 ad-hoc 签名验证；独立的 README 截图流程会在 macOS 上用已发布二进制和虚构本地数据渲染界面。这些不能代替界面交互、钥匙串、私密账号或真实 CLI 验收，后者仍需人工检查。修改后可在 Mac 上运行 `./build.sh --universal` 和 `--panel-probe`。
+安装 Swift 后运行 `Tests/run.sh`，测试应用实际使用的 Foundation 解析器、格式化及错误分类，无需 CLI 登录或在线 API。1.14.0 的 macOS 发布流程通过这 151 项检查、10 项原生浅深色强调色／对比度检查（系统强调色设为蓝色）、SwiftUI／AppKit／Carbon／Security 双架构完整编译、包信息与 ad-hoc 签名验证；独立的 README 截图流程会在 macOS 上用已发布二进制和虚构本地数据渲染界面。这些不能代替界面交互、钥匙串、私密账号或真实 CLI 验收，后者仍需人工检查。修改后可在 Mac 上运行 `./build.sh --universal` 和 `--panel-probe`。
 
 ## 配置
 

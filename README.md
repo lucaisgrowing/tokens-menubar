@@ -23,14 +23,15 @@
 
 Plain Swift, compiled with `swiftc`. No Xcode project, no dependencies beyond system frameworks.
 
-## What's new in 1.13.2
+## What's new in 1.14.0
 
-- **Reliable "Check for Updates…" & Hot-Update UX**: Clicking "Check for Updates…" from Actions & Settings now opens the release-notes & hot-update dialog directly when a newer release exists, shows a clear floating toast when up to date or offline, and falls back to the unthrottled `/releases/latest` redirect whenever `api.github.com` hits a 403 rate limit.
-- **1.13.0–1.13.1 Highlights**: Inline main-panel update banner with live download progress bar and privileged `/Applications` swap, unified elevated card popovers & ocean-teal heatmap, redesigned obsidian-teal Share Card, `Models | Tools` switcher, Token mix & 7-day WoW trend, icon-only mode & budget ring, daily budget alerts, Compact mode, `⌥⇧T` global shortcut, and Retina **`TokensBar.dmg`** installer.
+- **Native macOS Liquid Glass Redesign**: Rebuilt the main panel, Settings page, Model/Tool distribution chart, and annual contribution heatmap on a transparent floating window with native SwiftUI `.glassEffect` + `GlassEffectContainer`, luminous pastel accents, micro-aurora glow, single-layer dark inset reading cards, and full 4-state OS & Accessibility fallbacks.
+- **Live Glass Effect Controls & Top Notices**: Switch between **Frosted** (behind-window blur over bright documents) and **Pure** clear optical refraction, drag the real-time **0%–100% Scrim Depth** slider in Settings, view version & update notices at the top of the panel, and enjoy a cleaner panel-only menu bar without the legacy right-click text menu.
+- **1.13.x Highlights**: Inline hot-update banner with live progress bar, release-notes dialog, privileged `/Applications` swap & GitHub 403 fallback, `Models | Tools` switcher, Token mix & 7-day WoW trend, icon-only mode & budget ring, daily budget alerts, Compact mode, `⌥⇧T` global shortcut, and Retina **`TokensBar.dmg`** installer.
 
-[Download v1.13.2](https://github.com/lucaisgrowing/tokens-menubar/releases/tag/v1.13.2) · [Full changelog](CHANGELOG.md)
+[Download v1.14.0](https://github.com/lucaisgrowing/tokens-menubar/releases/tag/v1.14.0) · [Full changelog](CHANGELOG.md)
 
-The README images below are 2× native AppKit offscreen renders of **TokensBar 1.12.0** on macOS, using synthetic `demo-user` API/CLI data—not a real account or Linux mockup. The diagnostic renderer uses a fixed backing surface in place of the live popover material. English and Chinese images are rendered separately. [Reproduction and verification](docs/SCREENSHOTS.md).
+The README images below are 2× native SwiftUI/AppKit offscreen renders of **TokensBar 1.14.0** on macOS, using synthetic `demo-user` API/CLI data—not a real account or Linux mockup. English and Chinese images are rendered separately. [Reproduction and verification](docs/SCREENSHOTS.md).
 
 > **Apple silicon:** use a native **arm64** `tokens` CLI, installed through Apple silicon Homebrew (`brew install owo-network/brew/tokens`). An Intel-only CLI needs Rosetta to run; TokensBar prefers a native installation when available and reports an unlaunchable CLI rather than a bare "submit failed".
 
@@ -164,7 +165,7 @@ For private accounts, create a **read token** in tokens.ci Settings, then choose
 
 ### Offline checks
 
-Run `Tests/run.sh` with Swift installed. This tests the actual Foundation parser/formatting/error helpers; it needs neither a CLI login nor a live API. The v1.13.2 macOS release workflow passes those 142 checks plus 10 native light/dark accent and contrast checks with a blue system preference, universal AppKit/Carbon/Security compilation, bundle metadata checks and ad-hoc signature verification. The separate README snapshot workflow renders the published binary on macOS with synthetic local data. Neither replaces interactive UI, Keychain, private-account or real-CLI testing; those checks remain manual. Use `./build.sh --universal` and `--panel-probe` when checking changes on a Mac.
+Run `Tests/run.sh` with Swift installed. This tests the actual Foundation parser/formatting/error helpers; it needs neither a CLI login nor a live API. The v1.14.0 macOS release workflow passes those 151 checks plus 10 native light/dark accent and contrast checks with a blue system preference, universal SwiftUI/AppKit/Carbon/Security compilation, bundle metadata checks and ad-hoc signature verification. The separate README snapshot workflow renders the published binary on macOS with synthetic local data. Neither replaces interactive UI, Keychain, private-account or real-CLI testing; those checks remain manual. Use `./build.sh --universal` and `--panel-probe` when checking changes on a Mac.
 
 ## Configuration
 

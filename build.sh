@@ -30,6 +30,7 @@ compile() { # $1 = arch, $2 = output path
     -framework AppKit \
     -framework Carbon \
     -framework Security \
+    -framework SwiftUI \
     -o "$2" "$DIR"/Sources/*.swift
 }
 

@@ -217,6 +217,17 @@ enum L10n {
 
         "action.compactMode": ("Compact Panel", "紧凑面板"),
         "hint.compactMode": ("Hide the 7-day chart & token mix bar for smaller screens", "隐藏 7 日柱图与构成条，更适合小屏 MacBook"),
+        "action.glassClarity": ("Liquid Glass", "液态玻璃通透度"),
+        "action.glassStyle": ("Glass Effect", "玻璃效果"),
+        "action.glassDepth": ("Scrim Depth", "底色浓度"),
+        "hint.glassClarity": ("Adjust the dark feathered gradient over native clear glass", "调节原生清透液态玻璃上的深色羽化渐变通透度"),
+        "hint.glassStyle": ("Frosted blurs bright windows behind the panel; Clear uses pure optical refraction", "磨砂可柔化背后白色文档；清透为纯光学透明折射"),
+        "hint.glassDepth": ("Drag to tune dark scrim depth over Liquid Glass in real time", "拖动实时调节液态玻璃深色底幕浓度，兼顾通透感与清晰度"),
+        "glass.clear": ("Clear", "偏透"),
+        "glass.balanced": ("Default", "默认"),
+        "glass.deep": ("Deep", "偏深"),
+        "glass.frosted": ("Frosted", "磨砂"),
+        "glass.pureClear": ("Pure", "清透"),
         "action.refreshInterval": ("Auto Refresh", "刷新频率"),
         "hint.refreshInterval": ("How often TokensBar polls tokens.ci (min 1m)", "设置自动拉取 tokens.ci 数据的频率（最低 1 分钟）"),
         "action.globalHotkey": ("Global Shortcut (⌥⇧T)", "全局快捷键 (⌥⇧T)"),
@@ -291,8 +302,8 @@ enum L10n {
 
         // The footer line: what the pointer is over does, or how the panel works
         // when it is over nothing.
-        "panel.hint": ("Click a block for detail · right-click the icon for the menu",
-                       "点任意区块看详情 · 右键图标打开菜单"),
+        "panel.hint": ("Click a block for detail · click ⋯ for settings",
+                       "点任意区块看详情 · 点右上角 ⋯ 打开设置"),
         "hint.profile": ("Open your tokens.ci profile in the browser",
                          "在浏览器里打开 tokens.ci 主页"),
         "hint.menu": ("Actions and settings, on a page of this panel",

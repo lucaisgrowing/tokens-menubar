@@ -1,7 +1,8 @@
-// Daily token activity as a year-long heat grid, harmonised with TokensBar's
-// signature ocean-teal → luminous emerald-mint palette and elevated card UI.
+// Daily token activity as a year-long heat grid in native macOS Liquid Glass,
+// following Duoasa/Liquid-Glass-Design-Spec.
 
 import AppKit
+import SwiftUI
 
 /// What the grid colours by and what the readout breaks down.
 enum ContribMode: Int, CaseIterable {
@@ -64,24 +65,6 @@ private func TokensBarCacheHit(input: Int, cacheRead: Int, cacheWrite: Int) -> D
     cacheHitRate(input: input, cacheRead: cacheRead, cacheWrite: cacheWrite)
 }
 
-/// Ocean-teal → luminous emerald-mint ramp matching TokensBar's AppIcon & panel accent.
-private let heatHexLight = ["bce6df", "6ec4ba", "399694", "1f5f63"]
-private let heatHexDark = ["173b3e", "24686b", "3aa39a", "6be3c8"]
-
-private func heatColor(level: Int) -> NSColor {
-    guard level > 0 else {
-        return NSColor(name: NSColor.Name("tokensbar.heat.empty")) { appearance in
-            let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            return NSColor(white: dark ? 1 : 0, alpha: dark ? 0.065 : 0.065)
-        }
-    }
-    let slot = min(level, 4) - 1
-    return NSColor(name: NSColor.Name("tokensbar.heat.\(slot)")) { appearance in
-        let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        return colorFrom(hex: dark ? heatHexDark[slot] : heatHexLight[slot])
-    }
-}
-
 /// Calendar fixed to GMT so a date-only string maps to exactly one cell.
 let gridCalendar: Calendar = {
     var c = Calendar(identifier: .gregorian)
@@ -108,69 +91,87 @@ func displayLocale() -> Locale {
     Locale(identifier: L10n.current == .zh ? "zh_Hans" : "en_US")
 }
 
-final class HeatmapView: NSView {
-    var days: [Date: ContribDay] = [:] {
-        didSet { recomputeCostCuts(); needsDisplay = true }
+// MARK: - SwiftUI Liquid Glass Heatmap Store & View
+
+/// Luminous emerald ramp tuned for dark inset glass surfaces.
+private func lgHeatColor(level: Int) -> Color {
+    switch level {
+    case 0: return Color.white.opacity(0.055)
+    case 1: return Color(red: 0.11, green: 0.28, blue: 0.26)
+    case 2: return Color(red: 0.16, green: 0.49, blue: 0.42)
+    case 3: return Color(red: 0.22, green: 0.72, blue: 0.54)
+    default: return LG.emerald
     }
-    var mode: ContribMode = .models { didSet { needsDisplay = true } }
-    var start = Date() { didSet { needsDisplay = true } }
-    var end = Date() { didSet { needsDisplay = true } }
+}
 
-    private let cell: CGFloat = 10
-    private let gap: CGFloat = 3
-    private let outerPad: CGFloat = 14
-    private let cardPad: CGFloat = 12
-    private let labelColumn: CGFloat = 30
-    private let monthRow: CGFloat = 16
-    private let readoutHeight: CGFloat = 46
-    private var pitch: CGFloat { cell + gap }
+final class LiquidGlassHeatmapStore: ObservableObject {
+    @Published var days: [Date: ContribDay] = [:]
+    @Published var mode: ContribMode = .models
+    @Published var start = Date()
+    @Published var end = Date()
+    @Published var hovered: Date? = nil
+    @Published var interactiveNav = false
+    @Published var canGoBack = false
+    @Published var languageVersion = 0
+    @Published var glassClarity: String = LGPreferences.glassClarity
+    @Published var glassOpacity: Double = LGPreferences.glassOpacity
+    @Published var glassBlur: Bool = LGPreferences.glassBlur
+    @Published var reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+    @Published var reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    @Published var increaseContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
 
-    private var hovered: Date?
-    private var costCuts: [Double] = []
-    private var streakInfo: (current: Int, longest: Int) = (0, 0)
-    private var firstColumnMonday = Date()
-    private var columns = 0
+    var costCuts: [Double] = []
+    var streakInfo: (current: Int, longest: Int) = (0, 0)
+    var onBack: (() -> Void)?
 
-    private var formatterLang: Lang?
-    private var monthFmt = DateFormatter()
-    private var weekdayFmt = DateFormatter()
-    private var rangeFmt = DateFormatter()
-    private var dayReadoutFmt = DateFormatter()
+    let cell: CGFloat = 10
+    let gap: CGFloat = 3
+    let labelColumn: CGFloat = 30
+    var pitch: CGFloat { cell + gap }
 
-    private func ensureFormatters() {
-        guard formatterLang != L10n.current else { return }
-        formatterLang = L10n.current
-        let locale = displayLocale()
-        let tz = gridCalendar.timeZone
-        for (fmt, template) in [(monthFmt, "MMM"), (weekdayFmt, "EEE"),
-                                (rangeFmt, "MMM d, yyyy"), (dayReadoutFmt, "EEE, MMM d, yyyy")] {
-            fmt.locale = locale
-            fmt.timeZone = tz
-            fmt.setLocalizedDateFormatFromTemplate(template)
-        }
-    }
-
-    var neededSize: NSSize {
-        recomputeColumns()
-        let gridWidth = CGFloat(columns) * pitch - gap
-        let cardW = cardPad * 2 + labelColumn + gridWidth
-        let gridCardH = cardPad * 2 + monthRow + 7 * pitch - gap + 22
-        return NSSize(width: outerPad * 2 + cardW,
-                      height: 6 + gridCardH + 10 + readoutHeight + outerPad)
+    var firstColumnMonday: Date {
+        gridCalendar.dateInterval(of: .weekOfYear, for: start)?.start ?? start
     }
 
-    private func recomputeCostCuts() {
-        let costs = days.values.map(\.cost).filter { $0 > 0 }.sorted()
+    var columns: Int {
+        let weeks = gridCalendar.dateComponents([.weekOfYear], from: firstColumnMonday, to: end).weekOfYear ?? 0
+        return max(1, weeks + 1)
+    }
+
+    var gridWidth: CGFloat {
+        CGFloat(columns) * pitch - gap
+    }
+
+    var totalWidth: CGFloat {
+        // outer padding 14*2 + card padding 12*2 + labelColumn + gridWidth
+        max(520, 28 + 24 + labelColumn + gridWidth)
+    }
+
+    func syncAccessibility() {
+        reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        increaseContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        glassClarity = LGPreferences.glassClarity
+        glassOpacity = LGPreferences.glassOpacity
+        glassBlur = LGPreferences.glassBlur
+    }
+
+    func load(days list: [ContribDay], start: Date, end: Date) {
+        self.days = Dictionary(list.map { (gridCalendar.startOfDay(for: $0.date), $0) },
+                               uniquingKeysWith: { a, _ in a })
+        self.start = start
+        self.end = end
+        let costs = self.days.values.map(\.cost).filter { $0 > 0 }.sorted()
         if costs.count >= 4 {
             costCuts = [0.25, 0.5, 0.75].map { costs[Int(Double(costs.count - 1) * $0)] }
         } else {
             costCuts = []
         }
-        let activeKeys = Set(days.values.filter { $0.tokens > 0 }.map { dayFormatter.string(from: $0.date) })
+        let activeKeys = Set(self.days.values.filter { $0.tokens > 0 }.map { dayFormatter.string(from: $0.date) })
         streakInfo = computeStreaks(activeDayKeys: activeKeys, todayKey: dayFormatter.string(from: Date()))
     }
 
-    private func level(_ day: ContribDay?) -> Int {
+    func level(for day: ContribDay?) -> Int {
         guard let day else { return 0 }
         guard mode == .cost else { return day.level }
         guard day.cost > 0 else { return 0 }
@@ -180,352 +181,434 @@ final class HeatmapView: NSView {
         if day.cost <= costCuts[2] { return 3 }
         return 4
     }
+}
 
-    private func recomputeColumns() {
-        let cal = gridCalendar
-        let startWeek = cal.dateInterval(of: .weekOfYear, for: start)?.start ?? start
-        firstColumnMonday = startWeek
-        let weeks = cal.dateComponents([.weekOfYear], from: startWeek, to: end).weekOfYear ?? 0
-        columns = max(1, weeks + 1)
+struct LiquidGlassHeatmapView: View {
+    @ObservedObject var store: LiquidGlassHeatmapStore
+
+    private let monthRowHeight: CGFloat = 15
+    private var gridHeight: CGFloat { 7 * store.pitch - store.gap }
+
+    private func makeFormatter(_ template: String) -> DateFormatter {
+        let f = DateFormatter()
+        f.locale = displayLocale()
+        f.timeZone = gridCalendar.timeZone
+        f.setLocalizedDateFormatFromTemplate(template)
+        return f
     }
 
-    // MARK: Hover
+    var body: some View {
+        let _ = store.languageVersion
+        let monthFmt = makeFormatter("MMM")
+        let weekdayFmt = makeFormatter("EEE")
+        let rangeFmt = makeFormatter("MMM d, yyyy")
+        let dayReadoutFmt = makeFormatter("EEE, MMM d, yyyy")
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(
-            rect: bounds,
-            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
-            owner: self))
+        LiquidGlassShell(aurora: .activeEmerald, cornerRadius: LG.radius2XL) {
+            VStack(spacing: 10) {
+                headerBar
+
+                // Heat grid inside a single-layer dark inset card (No Glass-on-Glass)
+                LGInsetCard(cornerRadius: LG.radiusMD,
+                            padding: EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12)) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        gridArea(monthFmt: monthFmt, weekdayFmt: weekdayFmt)
+                        scaleLegend
+                    }
+                }
+
+                // Readout inset card
+                LGInsetCard(cornerRadius: LG.radiusMD,
+                            padding: EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12)) {
+                    readoutContent(rangeFmt: rangeFmt, dayReadoutFmt: dayReadoutFmt)
+                }
+            }
+            .padding(14)
+        }
+        .frame(width: store.totalWidth)
+        .environment(\.colorScheme, .dark)
+        .environment(\.lgReduceTransparency, store.reduceTransparency)
+        .environment(\.lgReduceMotion, store.reduceMotion)
+        .environment(\.lgIncreaseContrast, store.increaseContrast)
+        .environment(\.lgFeatherPreset, store.glassClarity)
+        .environment(\.lgGlassOpacity, store.glassOpacity)
+        .environment(\.lgGlassBlur, store.glassBlur)
     }
 
-    override func mouseMoved(with event: NSEvent) {
-        let p = convert(event.locationInWindow, from: nil)
-        let newValue = date(at: p)
-        if newValue != hovered { hovered = newValue; needsDisplay = true }
-    }
+    private var headerBar: some View {
+        LGGlassGroup(spacing: 6) {
+            HStack(spacing: 8) {
+                if store.interactiveNav && store.canGoBack {
+                    LGCircularGlassIconButton(symbol: "chevron.left", helpText: t("panel.back")) {
+                        store.onBack?()
+                    }
+                }
 
-    override func mouseExited(with event: NSEvent) {
-        if hovered != nil { hovered = nil; needsDisplay = true }
-    }
+                Text(t("heat.title"))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(LG.inkPrimary)
+                    .lgGlassTextShadow()
 
-    private func cardRects() -> (gridCard: NSRect, readoutCard: NSRect) {
-        let gridCardH = cardPad * 2 + monthRow + 7 * pitch - gap + 22
-        let w = bounds.width - outerPad * 2
-        let gridCard = NSRect(x: outerPad, y: bounds.maxY - 6 - gridCardH, width: w, height: gridCardH)
-        let readoutCard = NSRect(x: outerPad, y: gridCard.minY - 10 - readoutHeight, width: w, height: readoutHeight)
-        return (gridCard, readoutCard)
-    }
+                Spacer(minLength: 8)
 
-    private func gridOrigin(in gridCard: NSRect) -> CGPoint {
-        CGPoint(x: gridCard.minX + cardPad + labelColumn,
-                y: gridCard.maxY - cardPad - monthRow - pitch)
-    }
-
-    private func date(at point: CGPoint) -> Date? {
-        let (gridCard, _) = cardRects()
-        let origin = gridOrigin(in: gridCard)
-        let col = Int(((point.x - origin.x) / pitch).rounded(.down))
-        let rowFromTop = Int(((origin.y + cell - point.y) / pitch).rounded(.down))
-        guard col >= 0, col < columns, rowFromTop >= 0, rowFromTop < 7 else { return nil }
-        guard let day = gridCalendar.date(byAdding: .day, value: col * 7 + rowFromTop,
-                                          to: firstColumnMonday) else { return nil }
-        guard day >= gridCalendar.startOfDay(for: start), day <= end else { return nil }
-        return day
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        recomputeColumns()
-        let (gridCard, readoutCard) = cardRects()
-        drawCard(gridCard, radius: 12)
-        drawCard(readoutCard, radius: 11)
-
-        let origin = gridOrigin(in: gridCard)
-        let cal = gridCalendar
-        let firstDay = cal.startOfDay(for: start)
-
-        drawMonthLabels(origin: origin, rightEdge: gridCard.maxX - cardPad)
-        drawWeekdayLabels(origin: origin, leftX: gridCard.minX + cardPad)
-
-        for col in 0..<columns {
-            for row in 0..<7 {
-                guard let day = cal.date(byAdding: .day, value: col * 7 + row,
-                                         to: firstColumnMonday) else { continue }
-                guard day >= firstDay, day <= end else { continue }
-                let rect = NSRect(x: origin.x + CGFloat(col) * pitch,
-                                  y: origin.y - CGFloat(row) * pitch,
-                                  width: cell, height: cell)
-                heatColor(level: level(days[day])).setFill()
-                NSBezierPath(roundedRect: rect, xRadius: 2.5, yRadius: 2.5).fill()
-                if day == hovered {
-                    tokensAccentBright.setStroke()
-                    let ring = NSBezierPath(roundedRect: rect.insetBy(dx: -1.5, dy: -1.5),
-                                            xRadius: 3.5, yRadius: 3.5)
-                    ring.lineWidth = 1.5
-                    ring.stroke()
+                LGSegmentPills(
+                    labels: ContribMode.allCases.map { t($0.titleKey) },
+                    selectedIndex: store.mode.rawValue,
+                    compact: true
+                ) { idx in
+                    store.mode = ContribMode(rawValue: idx) ?? .models
                 }
             }
         }
-
-        drawScaleLegend(in: gridCard)
-        drawReadout(in: readoutCard)
     }
 
-    private func drawMonthLabels(origin: CGPoint, rightEdge: CGFloat) {
-        ensureFormatters()
-        let f = monthFmt
-        let font = NSFont.systemFont(ofSize: 10, weight: .medium)
-        let candidates = heatmapMonthCandidates(firstMonday: firstColumnMonday, columns: columns, calendar: gridCalendar)
-        let labels = candidates.map { f.string(from: $0.date) }
-        let positions = candidates.map { Double(origin.x + CGFloat($0.column) * pitch) }
-        let widths = labels.map { Double(ceil(($0 as NSString).size(withAttributes: [.font: font]).width) + 1) }
+    private func gridArea(monthFmt: DateFormatter, weekdayFmt: DateFormatter) -> some View {
+        let firstMon = store.firstColumnMonday
+        let cols = store.columns
+        let pitch = store.pitch
+        let cell = store.cell
+        let labelCol = store.labelColumn
+        let firstDay = gridCalendar.startOfDay(for: store.start)
+
+        let candidates = heatmapMonthCandidates(firstMonday: firstMon, columns: cols, calendar: gridCalendar)
+        let labels = candidates.map { monthFmt.string(from: $0.date) }
+        let nsFont = NSFont.systemFont(ofSize: 10, weight: .medium)
+        let positions = candidates.map { Double(labelCol + CGFloat($0.column) * pitch) }
+        let widths = labels.map { Double(ceil(($0 as NSString).size(withAttributes: [.font: nsFont]).width) + 2) }
         let visible = heatmapVisibleMonthIndices(positions: positions, widths: widths,
-                                                  rightEdge: Double(rightEdge))
-        for index in visible {
-            drawText(labels[index], at: NSRect(x: positions[index], y: origin.y + pitch + 1,
-                                               width: widths[index], height: 13),
-                     font: font, colour: .secondaryLabelColor, alignment: .left)
+                                                 rightEdge: Double(labelCol + store.gridWidth))
+
+        return VStack(alignment: .leading, spacing: 3) {
+            // Month row
+            ZStack(alignment: .topLeading) {
+                Color.clear.frame(width: labelCol + store.gridWidth, height: monthRowHeight)
+                ForEach(visible, id: \.self) { idx in
+                    Text(labels[idx])
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundColor(LG.inkSecondary)
+                        .offset(x: CGFloat(positions[idx]), y: 0)
+                }
+            }
+            .frame(height: monthRowHeight)
+
+            // Weekday labels + 52x7 heat cells canvas
+            HStack(alignment: .top, spacing: 0) {
+                ZStack(alignment: .topTrailing) {
+                    Color.clear.frame(width: labelCol - 6, height: gridHeight)
+                    ForEach([0, 2, 4], id: \.self) { row in
+                        if let day = gridCalendar.date(byAdding: .day, value: row, to: firstMon) {
+                            Text(weekdayFmt.string(from: day))
+                                .font(.system(size: 9.5, weight: .medium))
+                                .foregroundColor(LG.inkTertiary)
+                                .frame(width: labelCol - 6, alignment: .trailing)
+                                .offset(y: CGFloat(row) * pitch - 1)
+                        }
+                    }
+                }
+                .frame(width: labelCol, height: gridHeight, alignment: .leading)
+
+                Canvas { ctx, _ in
+                    for col in 0..<cols {
+                        for row in 0..<7 {
+                            guard let day = gridCalendar.date(byAdding: .day, value: col * 7 + row,
+                                                              to: firstMon) else { continue }
+                            guard day >= firstDay, day <= store.end else { continue }
+                            let rect = CGRect(x: CGFloat(col) * pitch,
+                                              y: CGFloat(row) * pitch,
+                                              width: cell, height: cell)
+                            let path = Path(roundedRect: rect, cornerRadius: 2.5, style: .continuous)
+                            ctx.fill(path, with: .color(lgHeatColor(level: store.level(for: store.days[day]))))
+                            if day == store.hovered {
+                                let ring = Path(roundedRect: rect.insetBy(dx: -1.5, dy: -1.5),
+                                                cornerRadius: 3.5, style: .continuous)
+                                ctx.stroke(ring, with: .color(Color.white.opacity(0.92)), lineWidth: 1.5)
+                            }
+                        }
+                    }
+                }
+                .frame(width: store.gridWidth, height: gridHeight)
+                .overlay(
+                    HeatmapHoverOverlay(
+                        firstMonday: firstMon,
+                        start: store.start,
+                        end: store.end,
+                        columns: cols,
+                        pitch: pitch
+                    ) { date in
+                        if store.hovered != date { store.hovered = date }
+                    }
+                )
+            }
         }
     }
 
-    private func drawWeekdayLabels(origin: CGPoint, leftX: CGFloat) {
-        ensureFormatters()
-        let f = weekdayFmt
-        for row in [0, 2, 4] {
-            guard let day = gridCalendar.date(byAdding: .day, value: row,
-                                              to: firstColumnMonday) else { continue }
-            drawText(f.string(from: day),
-                     at: NSRect(x: leftX, y: origin.y - CGFloat(row) * pitch - 1,
-                                width: labelColumn - 6, height: 13),
-                     font: .systemFont(ofSize: 10), colour: .secondaryLabelColor, alignment: .right)
+    private var scaleLegend: some View {
+        HStack(spacing: 4) {
+            Spacer()
+            Text(t("heat.low"))
+                .font(.system(size: 10, weight: .medium))
+                .foregroundColor(LG.inkTertiary)
+            ForEach(0...4, id: \.self) { lvl in
+                RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                    .fill(lgHeatColor(level: lvl))
+                    .frame(width: 9, height: 9)
+            }
+            Text(t("heat.high"))
+                .font(.system(size: 10, weight: .medium))
+                .foregroundColor(LG.inkTertiary)
         }
     }
 
-    private func drawScaleLegend(in gridCard: NSRect) {
-        let y = gridCard.minY + 10
-        let swatch: CGFloat = 9
-        var x = gridCard.maxX - cardPad - CGFloat(5) * (swatch + 3) - 34
-        drawText(t("heat.low"), at: NSRect(x: x - 34, y: y - 2, width: 30, height: 13),
-                 font: .systemFont(ofSize: 10), colour: .secondaryLabelColor, alignment: .right)
-        for level in 0...4 {
-            heatColor(level: level).setFill()
-            NSBezierPath(roundedRect: NSRect(x: x, y: y, width: swatch, height: swatch),
-                         xRadius: 2.5, yRadius: 2.5).fill()
-            x += swatch + 3
-        }
-        drawText(t("heat.high"), at: NSRect(x: x + 4, y: y - 2, width: 32, height: 13),
-                 font: .systemFont(ofSize: 10), colour: .secondaryLabelColor, alignment: .left)
-    }
+    @ViewBuilder
+    private func readoutContent(rangeFmt: DateFormatter, dayReadoutFmt: DateFormatter) -> some View {
+        if let hovered = store.hovered, let day = store.days[hovered] {
+            let hero = store.mode == .cost
+                ? fmtMoney(day.cost)
+                : "\(fmtTokens(day.tokens))  \(t("heat.tokens"))"
+            var parts = [dayReadoutFmt.string(from: day.date)]
+            let _ = parts.append(store.mode == .cost ? fmtTokens(day.tokens) + " tokens" : fmtMoney(day.cost))
+            let _ = {
+                if day.messages > 0 { parts.append(t("heat.messages", fmtExact(day.messages))) }
+                if let hit = day.cacheHitRate {
+                    parts.append(t("heat.cache", Int((hit * 100).rounded())))
+                }
+                let top = day.slices(store.mode)
+                    .sorted { store.mode == .cost ? $0.cost > $1.cost : $0.tokens > $1.tokens }
+                    .prefix(3)
+                parts += top.map { slice in
+                    let value = store.mode == .cost ? fmtMoney(slice.cost) : fmtTokens(slice.tokens)
+                    return "\(clipDisplay(slice.name, 14)) \(value)"
+                }
+            }()
 
-    private func drawReadout(in card: NSRect) {
-        ensureFormatters()
-        let x = card.minX + cardPad
-        let w = card.width - cardPad * 2
-        let topY = card.maxY - 22
-        let subY = card.minY + 7
-
-        guard let hovered, let day = days[hovered] else {
-            let active = days.values.filter { $0.tokens > 0 }.count
-            let headline = streakInfo.current >= 2
-                ? t("heat.activeDaysStreak", active, streakInfo.current, streakInfo.longest)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(hero)
+                    .font(.system(size: 13.5, weight: .semibold).monospacedDigit())
+                    .foregroundColor(LG.emerald)
+                Text(parts.joined(separator: "  ·  "))
+                    .font(.system(size: 11))
+                    .foregroundColor(LG.inkSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            let active = store.days.values.filter { $0.tokens > 0 }.count
+            let headline = store.streakInfo.current >= 2
+                ? t("heat.activeDaysStreak", active, store.streakInfo.current, store.streakInfo.longest)
                 : t("heat.activeDays", active)
-            drawText(headline, at: NSRect(x: x, y: topY, width: w, height: 16),
-                     font: .systemFont(ofSize: 12.5, weight: .semibold),
-                     colour: .labelColor, alignment: .left)
-            drawText("\(rangeFmt.string(from: start)) – \(rangeFmt.string(from: end))",
-                     at: NSRect(x: x, y: subY, width: w, height: 14),
-                     font: .systemFont(ofSize: 11), colour: .secondaryLabelColor, alignment: .left)
-            return
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 8) {
+                    Text(headline)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(LG.inkPrimary)
+                    Spacer(minLength: 4)
+                    if store.streakInfo.current >= 2 {
+                        LGMicroBadge(
+                            text: L10n.current == .zh
+                                ? "连续 \(store.streakInfo.current) 天"
+                                : "\(store.streakInfo.current)d streak",
+                            symbol: "flame.fill",
+                            tint: LG.amber.opacity(0.24),
+                            solidFallback: LG.amber.opacity(0.32),
+                            textColor: LG.amber
+                        )
+                    }
+                }
+                Text("\(rangeFmt.string(from: store.start)) – \(rangeFmt.string(from: store.end))")
+                    .font(.system(size: 11))
+                    .foregroundColor(LG.inkSecondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-
-        let hero = mode == .cost ? fmtMoney(day.cost)
-                                 : "\(fmtTokens(day.tokens))  \(t("heat.tokens"))"
-        drawText(hero, at: NSRect(x: x, y: topY, width: w, height: 16),
-                 font: .monospacedDigitSystemFont(ofSize: 13, weight: .semibold),
-                 colour: tokensAccentInk, alignment: .left)
-
-        var parts = [dayReadoutFmt.string(from: day.date)]
-        parts.append(mode == .cost ? fmtTokens(day.tokens) + " tokens" : fmtMoney(day.cost))
-        if day.messages > 0 { parts.append(t("heat.messages", fmtExact(day.messages))) }
-        if let hit = day.cacheHitRate {
-            parts.append(t("heat.cache", Int((hit * 100).rounded())))
-        }
-        let top = day.slices(mode)
-            .sorted { mode == .cost ? $0.cost > $1.cost : $0.tokens > $1.tokens }
-            .prefix(3)
-        parts += top.map { slice in
-            let value = mode == .cost ? fmtMoney(slice.cost) : fmtTokens(slice.tokens)
-            return "\(clipDisplay(slice.name, 14)) \(value)"
-        }
-        drawText(parts.joined(separator: "  ·  "),
-                 at: NSRect(x: x, y: subY, width: w, height: 14),
-                 font: .systemFont(ofSize: 11), colour: .secondaryLabelColor, alignment: .left)
     }
-
-    private func drawText(_ s: String, at rect: NSRect, font: NSFont, colour: NSColor,
-                          alignment: NSTextAlignment) {
-        let style = NSMutableParagraphStyle()
-        style.alignment = alignment
-        style.lineBreakMode = .byTruncatingTail
-        NSAttributedString(string: s, attributes: [
-            .font: font, .foregroundColor: colour, .paragraphStyle: style,
-        ]).draw(in: rect)
-    }
-
-    func setHoverForSnapshot(_ date: Date?) { hovered = date; needsDisplay = true }
 }
 
-/// Popover for the contributions grid, anchored to the status item.
+/// Lightweight AppKit tracking overlay mapping mouse coordinates to exact GMT cell dates.
+private struct HeatmapHoverOverlay: NSViewRepresentable {
+    let firstMonday: Date
+    let start: Date
+    let end: Date
+    let columns: Int
+    let pitch: CGFloat
+    let onHover: (Date?) -> Void
+
+    func makeNSView(context: Context) -> HeatmapTrackNSView {
+        let v = HeatmapTrackNSView()
+        updateNSView(v, context: context)
+        return v
+    }
+
+    func updateNSView(_ v: HeatmapTrackNSView, context: Context) {
+        v.firstMonday = firstMonday
+        v.start = start
+        v.end = end
+        v.columns = columns
+        v.pitch = pitch
+        v.onHover = onHover
+    }
+
+    final class HeatmapTrackNSView: NSView {
+        var firstMonday = Date()
+        var start = Date()
+        var end = Date()
+        var columns = 0
+        var pitch: CGFloat = 13
+        var onHover: ((Date?) -> Void)?
+
+        override var isFlipped: Bool { true }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            trackingAreas.forEach(removeTrackingArea)
+            addTrackingArea(NSTrackingArea(
+                rect: bounds,
+                options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
+                owner: self))
+        }
+
+        override func mouseMoved(with event: NSEvent) {
+            let p = convert(event.locationInWindow, from: nil)
+            let col = Int((p.x / pitch).rounded(.down))
+            let row = Int((p.y / pitch).rounded(.down))
+            guard col >= 0, col < columns, row >= 0, row < 7 else {
+                onHover?(nil)
+                return
+            }
+            guard let day = gridCalendar.date(byAdding: .day, value: col * 7 + row, to: firstMonday),
+                  day >= gridCalendar.startOfDay(for: start), day <= end
+            else {
+                onHover?(nil)
+                return
+            }
+            onHover?(day)
+        }
+
+        override func mouseExited(with event: NSEvent) {
+            onHover?(nil)
+        }
+    }
+}
+
+// MARK: - Floating Liquid Glass Contributions Popover
+
 final class ContribPopover: NSObject {
     static let shared = ContribPopover()
 
-    private let popover = NSPopover()
-    private let grid = HeatmapView()
-    private let heading = NSTextField(labelWithString: "")
-    private var backButton: PopoverBackButton!
-    private var headingLeading: NSLayoutConstraint!
-    private var toggle: PillSegmentControl!
-    private var gridWidth: NSLayoutConstraint!
-    private var gridHeight: NSLayoutConstraint!
+    private let store = LiquidGlassHeatmapStore()
+    private var window: FloatingGlassWindow?
+    private var hostingView: NSHostingView<LiquidGlassHeatmapView>?
+    private weak var lastAnchor: NSView?
+    private var keyMonitor: Any?
     private var built = false
 
     var onBack: (() -> Void)?
-    var isShown: Bool { popover.isShown }
+    var isShown: Bool { window?.isVisible ?? false }
 
     func show(days: [ContribDay], start: Date, end: Date, from anchor: NSView?,
               interactiveNav: Bool = false) {
         guard let anchor else { return }
+        lastAnchor = anchor
         build()
-        setBackVisible(interactiveNav)
-        load(days: days, start: start, end: end)
-        NSApp.activate(ignoringOtherApps: true)
-        popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxY)
-    }
+        store.syncAccessibility()
+        store.interactiveNav = interactiveNav
+        store.canGoBack = onBack != nil
+        store.hovered = nil
+        store.load(days: days, start: start, end: end)
+        store.languageVersion += 1
 
-    private func setBackVisible(_ visible: Bool) {
-        backButton.isHidden = !visible || onBack == nil
-        headingLeading.constant = backButton.isHidden ? 16 : 44
+        NSApp.activate(ignoringOtherApps: true)
+        resizeWindow()
+        window?.makeKeyAndOrderFront(nil)
+        window?.installOutsideClickDismiss()
+        installKeyMonitor()
+        DispatchQueue.main.async { [weak self] in self?.resizeWindow() }
     }
 
     func update(days: [ContribDay], start: Date, end: Date) {
-        guard popover.isShown else { return }
-        load(days: days, start: start, end: end)
+        guard isShown else { return }
+        store.load(days: days, start: start, end: end)
+        resizeWindow()
+        DispatchQueue.main.async { [weak self] in self?.resizeWindow() }
     }
 
     func refreshLanguage() {
         guard built else { return }
-        localise()
-        grid.needsDisplay = true
+        store.languageVersion += 1
+        resizeWindow()
     }
 
-    private func localise() {
-        heading.stringValue = t("heat.title")
-        toggle.labels = ContribMode.allCases.map { t($0.titleKey) }
-        toggle.selectedIndex = grid.mode.rawValue
-    }
-
-    private func load(days: [ContribDay], start: Date, end: Date) {
-        grid.days = Dictionary(days.map { (gridCalendar.startOfDay(for: $0.date), $0) },
-                               uniquingKeysWith: { a, _ in a })
-        grid.start = start
-        grid.end = end
-        localise()
-        let size = grid.neededSize
-        gridWidth.constant = size.width
-        gridHeight.constant = size.height
-        popover.contentSize = NSSize(width: size.width, height: size.height + 44)
+    func close() {
+        guard isShown else { return }
+        removeKeyMonitor()
+        window?.removeOutsideClickDismiss()
+        window?.orderOut(nil)
     }
 
     private func build() {
         guard !built else { return }
         built = true
-        heading.font = .systemFont(ofSize: 12.5, weight: .semibold)
-        heading.textColor = .labelColor
-        heading.translatesAutoresizingMaskIntoConstraints = false
-        grid.translatesAutoresizingMaskIntoConstraints = false
-
-        let toggle = PillSegmentControl()
-        toggle.translatesAutoresizingMaskIntoConstraints = false
-        toggle.onChange = { [weak self] idx in
-            self?.grid.mode = ContribMode(rawValue: idx) ?? .models
-        }
-        self.toggle = toggle
-
-        let back = PopoverBackButton()
-        back.translatesAutoresizingMaskIntoConstraints = false
-        back.isHidden = true
-        back.onClick = { [weak self] in
-            self?.popover.performClose(nil)
+        store.onBack = { [weak self] in
+            self?.close()
             self?.onBack?()
         }
-        self.backButton = back
+        let hosting = NSHostingView(rootView: LiquidGlassHeatmapView(store: store))
+        hosting.translatesAutoresizingMaskIntoConstraints = false
+        hostingView = hosting
 
-        let content = NSView()
-        content.addSubview(back)
-        content.addSubview(heading)
-        content.addSubview(toggle)
-        content.addSubview(grid)
-        gridWidth = grid.widthAnchor.constraint(equalToConstant: 700)
-        gridHeight = grid.heightAnchor.constraint(equalToConstant: 210)
-        headingLeading = heading.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16)
-        NSLayoutConstraint.activate([
-            back.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 14),
-            back.centerYAnchor.constraint(equalTo: toggle.centerYAnchor),
-            back.widthAnchor.constraint(equalToConstant: 24),
-            back.heightAnchor.constraint(equalToConstant: 24),
-            headingLeading,
-            heading.centerYAnchor.constraint(equalTo: toggle.centerYAnchor),
-            toggle.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -14),
-            toggle.topAnchor.constraint(equalTo: content.topAnchor, constant: 12),
-            grid.topAnchor.constraint(equalTo: toggle.bottomAnchor, constant: 4),
-            grid.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            grid.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            grid.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-            gridWidth, gridHeight,
-        ])
+        let win = FloatingGlassWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 270))
+        win.appearance = NSAppearance(named: .darkAqua)
+        win.contentView = hosting
+        win.onDismiss = { [weak self] in self?.close() }
+        window = win
+    }
 
-        let vc = NSViewController()
-        vc.view = content
-        popover.contentViewController = vc
-        popover.behavior = .transient
-        popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    private func resizeWindow() {
+        guard let win = window, let hosting = hostingView else { return }
+        hosting.layoutSubtreeIfNeeded()
+        let fit = hosting.fittingSize
+        let size = NSSize(width: store.totalWidth, height: max(220, ceil(fit.height)))
+        if let anchor = lastAnchor {
+            win.position(below: anchor, size: size)
+        } else {
+            let oldTop = win.frame.maxY
+            win.setFrame(NSRect(x: win.frame.minX, y: oldTop - size.height,
+                                width: size.width, height: size.height), display: true)
+        }
+        hosting.frame = NSRect(origin: .zero, size: size)
+    }
+
+    private func installKeyMonitor() {
+        removeKeyMonitor()
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, self.isShown else { return event }
+            if event.keyCode == 53 {
+                self.close()
+                return nil
+            }
+            return event
+        }
+    }
+
+    private func removeKeyMonitor() {
+        if let m = keyMonitor {
+            NSEvent.removeMonitor(m)
+            keyMonitor = nil
+        }
     }
 
     func snapshot(days: [ContribDay], start: Date, end: Date,
                   dark: Bool = false, hover: Date? = nil,
                   mode: ContribMode = .models) -> Data? {
-        build()
-        setBackVisible(false)
-        load(days: days, start: start, end: end)
-        grid.mode = mode
-        toggle.selectedIndex = mode.rawValue
-        guard let view = popover.contentViewController?.view else { return nil }
-        let size = popover.contentSize
-        let host = NSWindow(contentRect: NSRect(origin: .zero, size: size),
-                            styleMask: [.borderless], backing: .buffered, defer: false)
-        host.isReleasedWhenClosed = false
-        host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        host.contentView = view
-        view.frame = NSRect(origin: .zero, size: size)
-        view.wantsLayer = true
-        view.layer?.backgroundColor = colorFrom(hex: dark ? "202324" : "eff3f3").cgColor
-        view.layoutSubtreeIfNeeded()
-        grid.setHoverForSnapshot(hover)
-        view.display()
-        let scale: CGFloat = 2
-        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil,
-                                         pixelsWide: Int(ceil(view.bounds.width * scale)),
-                                         pixelsHigh: Int(ceil(view.bounds.height * scale)),
-                                         bitsPerSample: 8, samplesPerPixel: 4,
-                                         hasAlpha: true, isPlanar: false,
-                                         colorSpaceName: .deviceRGB,
-                                         bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
-        rep.size = view.bounds.size
-        view.cacheDisplay(in: view.bounds, to: rep)
-        view.layer?.backgroundColor = nil
-        host.contentView = nil
-        popover.contentViewController?.view = view
-        return rep.representation(using: .png, properties: [:])
+        let snapStore = LiquidGlassHeatmapStore()
+        snapStore.load(days: days, start: start, end: end)
+        snapStore.mode = mode
+        snapStore.hovered = hover
+        snapStore.interactiveNav = false
+        snapStore.reduceTransparency = false
+        snapStore.reduceMotion = true
+        snapStore.increaseContrast = false
+        return renderSwiftUISnapshot(LiquidGlassHeatmapView(store: snapStore),
+                                     width: snapStore.totalWidth, dark: dark)
     }
 }

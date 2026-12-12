@@ -39,6 +39,13 @@ struct Config: Equatable {
     var menuBarItems: [String] = ["tokens", "rank"]
     /// Hides the 7-day bar chart and token mix bar for smaller laptop screens.
     var compactMode = false
+    /// Liquid Glass dark-feather scrim preset ("clear", "balanced", "deep").
+    var glassClarity: String = "balanced"
+    /// Continuous glass scrim depth in 0…1 (0 = airy, 0.60 = balanced default, 1 = deep obsidian).
+    var glassOpacity: Double = 0.60
+    /// When true, applies behind-window frosted blur beneath the glass shell so bright white
+    /// documents stay softly blurred; when false, uses pure optical `.glassEffect(.clear)`.
+    var glassBlur: Bool = true
     /// Registers an optional system-wide Option+Shift+T shortcut to toggle the panel.
     var globalHotkey = false
 
@@ -67,6 +74,16 @@ struct Config: Equatable {
             cfg.menuBarItems = arr.filter { ["tokens", "cost", "rank"].contains($0) }
         }
         if let v = o["compactMode"] as? Bool { cfg.compactMode = v }
+        if let v = o["glassClarity"] as? String, ["clear", "balanced", "deep"].contains(v) {
+            cfg.glassClarity = v
+            cfg.glassOpacity = v == "clear" ? 0.25 : (v == "deep" ? 0.88 : 0.60)
+        }
+        if let v = (o["glassOpacity"] as? NSNumber)?.doubleValue, v.isFinite {
+            cfg.glassOpacity = min(1.0, max(0.0, v))
+        }
+        if let v = o["glassBlur"] as? Bool {
+            cfg.glassBlur = v
+        }
         if let v = o["globalHotkey"] as? Bool { cfg.globalHotkey = v }
         return cfg
     }
@@ -1272,6 +1289,7 @@ final class Controller: NSObject, NSMenuDelegate {
     private var localTimer: Timer?
     private var updateTimer: Timer?
     private var configWatcher: ConfigWatcher?
+    private var glassSaveWork: DispatchWorkItem?
     private var wakeObserver: NSObjectProtocol?
     private let pathMonitor = NWPathMonitor()
     private let monitorQueue = DispatchQueue(label: "ci.tokens.menubar.net", qos: .utility)
@@ -1318,11 +1336,10 @@ final class Controller: NSObject, NSMenuDelegate {
             button.image = NSImage(systemSymbolName: "bolt.fill", accessibilityDescription: "Tokens")
             button.image?.isTemplate = true
             button.imagePosition = .imageLeading
-            // Left-click opens the drawn panel; right-click keeps the plain menu,
-            // which is the keyboard-shortcut and accessibility path.
+            // Left-click toggles the Liquid Glass panel; settings live on the panel's ⋯ page.
             button.target = self
             button.action = #selector(statusItemClicked)
-            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            button.sendAction(on: [.leftMouseUp])
         }
         menu.delegate = self
         DropdownPanel.shared.onAction = { [weak self] action in self?.handle(action) }
@@ -1872,12 +1889,8 @@ final class Controller: NSObject, NSMenuDelegate {
         DropdownPanel.shared.update(panelData)
     }
 
-    /// Left-click draws the panel; right-click (or control-click) pops the menu.
+    /// Clicking the status item toggles the Liquid Glass panel.
     @objc private func statusItemClicked() {
-        let event = NSApp.currentEvent
-        let wantsMenu = event?.type == .rightMouseUp
-            || event?.modifierFlags.contains(.control) == true
-        if wantsMenu { popMenu(); return }
         if DropdownPanel.shared.isShown || DropdownPanel.shared.justClosed {
             DropdownPanel.shared.close()
             return
@@ -1886,15 +1899,6 @@ final class Controller: NSObject, NSMenuDelegate {
         refreshLocal()
         if lastServerAttempt.map({ Date().timeIntervalSince($0) >= 60 }) ?? true { refreshServer() }
         DropdownPanel.shared.show(panelData, from: statusItem.button)
-    }
-
-    /// The status item only owns the menu for as long as it is open, so a plain
-    /// left-click still reaches `statusItemClicked`.
-    private func popMenu() {
-        DropdownPanel.shared.close()
-        rebuildMenu()
-        statusItem.menu = menu
-        statusItem.button?.performClick(nil)
     }
 
     func menuDidClose(_ menu: NSMenu) { statusItem.menu = nil }
@@ -1944,6 +1948,31 @@ final class Controller: NSObject, NSMenuDelegate {
             config.apiRefreshSeconds = clamped
             Config.saveOverrides(["apiRefreshSeconds": Int(clamped)])
             scheduleTimers()
+            render()
+        case .setGlassClarity(let preset):
+            guard ["clear", "balanced", "deep"].contains(preset) else { return }
+            let mapped = preset == "clear" ? 0.25 : (preset == "deep" ? 0.88 : 0.60)
+            config.glassClarity = preset
+            config.glassOpacity = mapped
+            Config.saveOverrides(["glassClarity": preset, "glassOpacity": mapped])
+            render()
+        case .setGlassOpacity(let level):
+            let clamped = min(1.0, max(0.0, (level * 100).rounded() / 100))
+            guard abs(clamped - config.glassOpacity) >= 0.005 else { return }
+            config.glassOpacity = clamped
+            config.glassClarity = clamped < 0.42 ? "clear" : (clamped > 0.74 ? "deep" : "balanced")
+            DropdownPanel.shared.update(panelData)
+            glassSaveWork?.cancel()
+            let savedOpacity = clamped
+            let savedClarity = config.glassClarity
+            let work = DispatchWorkItem {
+                Config.saveOverrides(["glassOpacity": savedOpacity, "glassClarity": savedClarity])
+            }
+            glassSaveWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
+        case .toggleGlassBlur:
+            config.glassBlur.toggle()
+            Config.saveOverrides(["glassBlur": config.glassBlur])
             render()
         case .toggleGlobalHotkey:
             config.globalHotkey.toggle()

@@ -330,6 +330,59 @@ func parseGitHubReleaseTag(from url: URL) -> String? {
     return tag.isEmpty ? nil : tag
 }
 
+/// Adjustable dark feathered gradient curve over native `.clear` Liquid Glass
+/// (Duoasa/Liquid-Glass-Design-Spec §2.4): Hermite smoothstep + power exponent
+/// from `startOpacity` at the top anchor down to `floorOpacity` at the bottom.
+struct GlassFeatherCurve: Equatable {
+    let startOpacity: Double
+    let floorOpacity: Double
+    let anchorFraction: Double
+    let featherFraction: Double
+    let exponent: Double
+
+    static func forPreset(_ preset: String) -> GlassFeatherCurve {
+        switch preset {
+        case "clear": return forIntensity(0.25)
+        case "deep":  return forIntensity(0.88)
+        default:      return forIntensity(0.60)
+        }
+    }
+
+    /// Continuously interpolates a dark-feather scrim curve from `level` in `0…1`
+    /// (`0` = ultra-airy clear glass, `0.6` = balanced default, `1` = deep obsidian).
+    static func forIntensity(_ level: Double) -> GlassFeatherCurve {
+        let t = min(1.0, max(0.0, level))
+        func lerp(_ a: Double, _ b: Double) -> Double { a + (b - a) * t }
+        return GlassFeatherCurve(
+            startOpacity: lerp(0.46, 0.96),
+            floorOpacity: lerp(0.14, 0.78),
+            anchorFraction: lerp(0.06, 0.50),
+            featherFraction: lerp(0.64, 0.42),
+            exponent: lerp(2.0, 1.30)
+        )
+    }
+
+    /// Evaluates opacity at normalised vertical position `y` in `0…1`.
+    func opacity(at y: Double) -> Double {
+        let clampedY = min(1.0, max(0.0, y))
+        let anchor = min(0.95, max(0.0, anchorFraction))
+        let feather = max(0.01, min(1.0 - anchor, featherFraction))
+        if clampedY <= anchor { return startOpacity }
+        let rawT = min(1.0, max(0.0, (clampedY - anchor) / feather))
+        let smooth = rawT * rawT * (3.0 - 2.0 * rawT) // Hermite smoothstep
+        let decay = pow(1.0 - smooth, max(0.1, exponent))
+        return floorOpacity + (startOpacity - floorOpacity) * decay
+    }
+
+    func stops(samples: Int = 12) -> [(location: Double, opacity: Double)] {
+        let n = max(2, samples)
+        return (0...n).map { i in
+            let loc = Double(i) / Double(n)
+            return (loc, opacity(at: loc))
+        }
+    }
+}
+
 struct CLIVersionParser {
     /// Extracts semantic version from `tokens --version` output like `tokens 27.4.1`.
     static func parse(_ raw: String) -> String? {

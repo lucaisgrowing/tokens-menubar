@@ -201,4 +201,22 @@ expect(SHA256SumsParser.expectedHash(for: "TokensBar.app.zip", in: sums) == samp
 expect(SHA256SumsParser.expectedHash(for: "other.zip", in: sums) == nil, "ignore other file")
 expect(SHA256SumsParser.expectedHash(for: "TokensBar.app.zip", in: "notahash  TokensBar.app.zip") == nil, "reject bad digest")
 
+// Liquid Glass feathered dark gradient curve presets (Duoasa/Liquid-Glass-Design-Spec §2.4).
+let featherClear = GlassFeatherCurve.forPreset("clear")
+let featherBalanced = GlassFeatherCurve.forPreset("balanced")
+let featherDeep = GlassFeatherCurve.forPreset("deep")
+expect(abs(featherBalanced.opacity(at: 0.0) - featherBalanced.startOpacity) < 0.001, "feather starts at startOpacity at top")
+expect(abs(featherBalanced.opacity(at: 0.15) - featherBalanced.startOpacity) < 0.001, "feather holds startOpacity within anchor band")
+expect(abs(featherBalanced.opacity(at: 1.0) - featherBalanced.floorOpacity) < 0.001, "feather decays to floorOpacity at bottom")
+expect(featherClear.opacity(at: 0.5) < featherBalanced.opacity(at: 0.5), "clear preset lighter than balanced")
+expect(featherBalanced.opacity(at: 0.5) < featherDeep.opacity(at: 0.5), "deep preset darker than balanced")
+let stops = featherBalanced.stops(samples: 10)
+expect(stops.count == 11, "stops count = samples + 1")
+expect(zip(stops, stops.dropFirst()).allSatisfy { $0.opacity >= $1.opacity - 1e-9 }, "feather curve is monotonically non-increasing")
+let featherMin = GlassFeatherCurve.forIntensity(0.0)
+let featherMid = GlassFeatherCurve.forIntensity(0.6)
+let featherMax = GlassFeatherCurve.forIntensity(1.0)
+expect(featherMin.floorOpacity < featherMid.floorOpacity && featherMid.floorOpacity < featherMax.floorOpacity, "continuous intensity increases floorOpacity")
+expect(featherMin.startOpacity < featherMid.startOpacity && featherMid.startOpacity < featherMax.startOpacity, "continuous intensity increases startOpacity")
+
 print("PASS: \(checks) pure-Swift regression checks")

@@ -1,7 +1,8 @@
-// Model & tool (client) distribution donut + elevated legend, shown when a usage
-// card in the panel or row in the menu is clicked.
+// Model & tool (client) distribution donut + elevated legend in native macOS
+// Liquid Glass, following Duoasa/Liquid-Glass-Design-Spec.
 
 import AppKit
+import SwiftUI
 
 enum ChartMetric {
     case tokens
@@ -56,9 +57,7 @@ func chartSlices(_ data: [ChartDatum], metric: ChartMetric, keep: Int = 5) -> [C
     return head + [others]
 }
 
-/// Categorical slots in a fixed order — the order itself is the colour-blind
-/// safety mechanism, so slots are assigned by entity and never cycled or
-/// re-ranked.
+/// Categorical slots in a fixed order — retained for AppKit helpers & ShareCard.
 private let seriesHexLight = ["2a78d6", "eb6834", "1baf7a", "eda100", "e87ba4",
                               "008300", "4a3aa7", "e34948"]
 private let seriesHexDark = ["3987e5", "d95926", "199e70", "c98500", "d55181",
@@ -80,664 +79,555 @@ let chartPalette: [NSColor] = (0..<seriesHexLight.count).map { slot in
     }
 }
 
-/// Custom teal pill segmented control shared by the chart and contributions
-/// popovers so every secondary view matches the main panel & settings page.
-final class PillSegmentControl: NSView {
-    var labels: [String] = [] { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
-    var selectedIndex: Int = 0 { didSet { if oldValue != selectedIndex { needsDisplay = true } } }
-    var onChange: ((Int) -> Void)?
+// MARK: - SwiftUI Liquid Glass Chart Store & View
 
-    private var hovered: Int?
-    private let font = NSFont.systemFont(ofSize: 11, weight: .semibold)
-    private let padH: CGFloat = 10
-    private let heightVal: CGFloat = 24
-    private var segRects: [NSRect] = []
+final class LiquidGlassChartStore: ObservableObject {
+    @Published var scope: ChartScope = .today
+    @Published var dimension: ChartDimension = .models
+    @Published var metric: ChartMetric = .tokens
+    @Published var rawData: [ChartDatum] = []
+    @Published var hovered: Int? = nil
+    @Published var reveal: CGFloat = 1
+    @Published var interactiveNav = false
+    @Published var canFetch = false
+    @Published var canGoBack = false
+    @Published var languageVersion = 0
+    @Published var glassClarity: String = LGPreferences.glassClarity
+    @Published var glassOpacity: Double = LGPreferences.glassOpacity
+    @Published var glassBlur: Bool = LGPreferences.glassBlur
+    @Published var reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+    @Published var reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    @Published var increaseContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
 
-    override var isFlipped: Bool { true }
+    var onSelectScope: ((ChartScope) -> Void)?
+    var onSelectDimension: ((ChartDimension) -> Void)?
+    var onSelectMetric: ((ChartMetric) -> Void)?
+    var onBack: (() -> Void)?
 
-    override var intrinsicContentSize: NSSize {
-        let totalW = segmentWidths().reduce(0, +) + 4
-        return NSSize(width: max(44, totalW), height: heightVal)
+    var slices: [ChartDatum] { chartSlices(rawData, metric: metric) }
+
+    func syncAccessibility() {
+        reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        increaseContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        glassClarity = LGPreferences.glassClarity
+        glassOpacity = LGPreferences.glassOpacity
+        glassBlur = LGPreferences.glassBlur
     }
-
-    private func segmentWidths() -> [CGFloat] {
-        labels.map { ceil(measure($0, font: font).width) + padH * 2 }
-    }
-
-    private func layoutSegments() -> [NSRect] {
-        let widths = segmentWidths()
-        var out: [NSRect] = []
-        var x: CGFloat = 2
-        for w in widths {
-            out.append(NSRect(x: x, y: 2, width: w, height: bounds.height - 4))
-            x += w
-        }
-        return out
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let accent = tokensAccent
-        fill(bounds, radius: 8, colour: panelSurface)
-        stroke(bounds, radius: 8, colour: panelBorder, width: 0.75)
-
-        segRects = layoutSegments()
-        for (i, label) in labels.enumerated() where segRects.indices.contains(i) {
-            let r = segRects[i]
-            let isSelected = i == selectedIndex
-            if isSelected {
-                fillGradient(r, radius: 6, from: tokensAccentBright, to: accent, angle: 90)
-            } else if hovered == i {
-                fill(r, radius: 6, colour: panelHover)
-            }
-            let fg: NSColor = isSelected ? .white : (hovered == i ? .labelColor : .secondaryLabelColor)
-            text(label, in: NSRect(x: r.minX, y: r.midY - 7, width: r.width, height: 14),
-                 font: font, colour: fg, align: .center)
-        }
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(
-            rect: bounds,
-            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
-            owner: self))
-    }
-
-    override func mouseMoved(with event: NSEvent) {
-        let p = convert(event.locationInWindow, from: nil)
-        let hit = layoutSegments().firstIndex { $0.contains(p) }
-        if hit != hovered { hovered = hit; needsDisplay = true }
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        if hovered != nil { hovered = nil; needsDisplay = true }
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        let p = convert(event.locationInWindow, from: nil)
-        guard let hit = layoutSegments().firstIndex(where: { $0.contains(p) }),
-              hit != selectedIndex else { return }
-        selectedIndex = hit
-        onChange?(hit)
-    }
-
-    override func resetCursorRects() {
-        super.resetCursorRects()
-        addCursorRect(bounds, cursor: .pointingHand)
-    }
-}
-
-/// Matching rounded chevron-left back button used across secondary popovers.
-final class PopoverBackButton: NSView {
-    var onClick: (() -> Void)?
-    private var hovered = false
-    private var pressed = false
-
-    override var isFlipped: Bool { true }
-    override var intrinsicContentSize: NSSize { NSSize(width: 24, height: 24) }
-
-    override func draw(_ dirtyRect: NSRect) {
-        fill(bounds, radius: 7, colour: pressed ? panelHover : (hovered ? panelSurfaceHover : panelSurface))
-        stroke(bounds, radius: 7, colour: panelBorder, width: 0.75)
-        icon("chevron.left", in: bounds, size: 10.5,
-             colour: hovered ? .labelColor : .secondaryLabelColor)
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(
-            rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: self))
-    }
-
-    override func mouseEntered(with event: NSEvent) { hovered = true; needsDisplay = true }
-    override func mouseExited(with event: NSEvent) { hovered = false; pressed = false; needsDisplay = true }
-    override func mouseDown(with event: NSEvent) { pressed = true; needsDisplay = true }
-    override func mouseUp(with event: NSEvent) {
-        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
-        pressed = false
-        needsDisplay = true
-        if inside { onClick?() }
-    }
-    override func resetCursorRects() {
-        super.resetCursorRects()
-        addCursorRect(bounds, cursor: .pointingHand)
-    }
-}
-
-final class ChartView: NSView {
-    var slices: [ChartDatum] = [] { didSet { needsDisplay = true } }
-    var metric: ChartMetric = .tokens { didSet { needsDisplay = true } }
-
-    private let donutDiameter: CGFloat = 166
-    private let ringWidth: CGFloat = 26
-    private let rowHeight: CGFloat = 25
-    private let outerPad: CGFloat = 14
-    private let cardPad: CGFloat = 12
-    private let barHeight: CGFloat = 24
-    private let hitSlop: CGFloat = 7
-
-    private var legendRects: [NSRect] = []
-    private var donutCentre = CGPoint.zero
-    private var donutRadius: CGFloat = 0
-    private var barRect = NSRect.zero
-
-    private var hovered: Int? {
-        didSet { if oldValue != hovered { needsDisplay = true } }
-    }
-
-    func setHoverForSnapshot(_ index: Int?) { hovered = index }
-
-    func setRevealForSnapshot(_ value: CGFloat) {
-        revealTimer?.invalidate()
-        reveal = min(max(value, 0), 1)
-        needsDisplay = true
-    }
-
-    private var reveal: CGFloat = 1
-    private var revealTimer: Timer?
-
-    private var usesBar: Bool { slices.count <= 2 }
-
-    var fittingHeight: CGFloat {
-        let plotCardH: CGFloat = usesBar ? (cardPad * 2 + 38 + barHeight + 6) : (cardPad * 2 + donutDiameter + 6)
-        let legendCardH: CGFloat = cardPad * 2 + CGFloat(max(slices.count, 1)) * rowHeight
-        return 6 + plotCardH + 10 + legendCardH + outerPad
-    }
-
-    private func fmt(_ d: ChartDatum) -> String {
-        metric == .tokens ? fmtTokens(d.tokens) : fmtMoney(d.cost)
-    }
-
-    // MARK: Animation
 
     func animateIn() {
-        let startValue: CGFloat = revealTimer == nil ? 0 : reveal
-        revealTimer?.invalidate()
-        revealTimer = nil
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        if reduceMotion {
             reveal = 1
-            needsDisplay = true
             return
         }
-        reveal = startValue
-        let start = Date()
-        let duration = 0.32
-        revealTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) {
-            [weak self] timer in
-            guard let self else { return timer.invalidate() }
-            let t = min(1, Date().timeIntervalSince(start) / duration)
-            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-                self.reveal = 1
-                self.needsDisplay = true
-                timer.invalidate(); self.revealTimer = nil
-                return
-            }
-            self.reveal = startValue + (1 - startValue) * CGFloat(1 - pow(1 - t, 3))
-            self.needsDisplay = true
-            if t >= 1 { timer.invalidate(); self.revealTimer = nil }
+        reveal = 0.02
+        withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.36)) {
+            reveal = 1
         }
-    }
-
-    deinit { revealTimer?.invalidate() }
-
-    // MARK: Hover
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(
-            rect: bounds,
-            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
-            owner: self))
-    }
-
-    override func mouseMoved(with event: NSEvent) {
-        hovered = index(at: convert(event.locationInWindow, from: nil))
-    }
-
-    override func mouseExited(with event: NSEvent) { hovered = nil }
-
-    private func index(at point: CGPoint) -> Int? {
-        if let i = legendRects.firstIndex(where: { $0.contains(point) }) {
-            return i
-        }
-        let total = slices.reduce(0.0) { $0 + $1.value(metric) }
-        guard total > 0 else { return nil }
-
-        if usesBar {
-            guard barRect.insetBy(dx: -hitSlop, dy: -hitSlop).contains(point) else { return nil }
-            let fraction = min(max((point.x - barRect.minX) / barRect.width, 0), 0.999)
-            return slice(atFraction: Double(fraction), total: total)
-        }
-
-        let dx = point.x - donutCentre.x, dy = point.y - donutCentre.y
-        let r = (dx * dx + dy * dy).squareRoot()
-        let inner = donutRadius - ringWidth / 2 - hitSlop
-        let outer = donutRadius + ringWidth / 2 + hitSlop
-        guard r >= inner, r <= outer else { return nil }
-        var theta = .pi / 2 - atan2(dy, dx)
-        if theta < 0 { theta += .pi * 2 }
-        return slice(atFraction: Double(theta / (.pi * 2)), total: total)
-    }
-
-    private func slice(atFraction f: Double, total: Double) -> Int? {
-        var acc = 0.0
-        for (i, s) in slices.enumerated() {
-            acc += s.value(metric) / total
-            if f <= acc { return i }
-        }
-        return slices.indices.last
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let total = slices.reduce(0.0) { $0 + $1.value(metric) }
-        legendRects = []
-
-        let cardW = bounds.width - outerPad * 2
-        let plotCardH: CGFloat = usesBar ? (cardPad * 2 + 38 + barHeight + 6) : (cardPad * 2 + donutDiameter + 6)
-        let plotCard = NSRect(x: outerPad, y: bounds.maxY - 6 - plotCardH, width: cardW, height: plotCardH)
-        let legendCardH = cardPad * 2 + CGFloat(max(slices.count, 1)) * rowHeight
-        let legendCard = NSRect(x: outerPad, y: plotCard.minY - 10 - legendCardH, width: cardW, height: legendCardH)
-
-        drawCard(plotCard, radius: 12)
-        drawCard(legendCard, radius: 12)
-
-        guard total > 0 else {
-            drawCentred(t("chart.noData"), at: CGPoint(x: plotCard.midX, y: plotCard.midY),
-                        font: .systemFont(ofSize: 13), color: .secondaryLabelColor)
-            drawCentred("—", at: CGPoint(x: legendCard.midX, y: legendCard.midY),
-                        font: .systemFont(ofSize: 12), color: .tertiaryLabelColor)
-            return
-        }
-
-        if usesBar {
-            let bar = NSRect(x: plotCard.minX + cardPad, y: plotCard.minY + cardPad + 2,
-                             width: plotCard.width - cardPad * 2, height: barHeight)
-            barRect = bar
-            drawReadout(total: total, origin: CGPoint(x: plotCard.minX + cardPad, y: plotCard.maxY - cardPad))
-            drawSplitBar(total: total, in: bar)
-        } else {
-            donutCentre = CGPoint(x: plotCard.midX, y: plotCard.midY)
-            donutRadius = (donutDiameter - ringWidth) / 2
-            drawDonut(total: total, centre: donutCentre)
-            drawCentreLabel(total: total, centre: donutCentre)
-        }
-
-        let peak = max(1e-9, slices.map { $0.value(metric) }.max() ?? 1)
-        var y = legendCard.maxY - cardPad - rowHeight
-        for (i, slice) in slices.enumerated() {
-            let row = NSRect(x: legendCard.minX + 6, y: y + 1,
-                             width: legendCard.width - 12, height: rowHeight - 2)
-            legendRects.append(row)
-            drawLegendRow(slice, index: i, share: slice.value(metric) / total,
-                          relWidth: CGFloat(slice.value(metric) / peak), in: row)
-            y -= rowHeight
-        }
-    }
-
-    private func drawReadout(total: Double, origin: CGPoint) {
-        let hoveredSlice = hovered.flatMap { slices.indices.contains($0) ? slices[$0] : nil }
-        let caption = hoveredSlice?.label
-            ?? (metric == .cost ? t("chart.estimated") : t("chart.total"))
-        let shown = hoveredSlice?.value(metric) ?? total
-        let value = metric == .tokens ? fmtTokens(Int(shown)) : fmtMoney(shown)
-        draw(caption, at: NSRect(x: origin.x, y: origin.y - 14, width: bounds.width - outerPad * 2 - cardPad * 2, height: 14),
-             font: .systemFont(ofSize: 11, weight: .medium), colour: .secondaryLabelColor, alignment: .left)
-        draw(value, at: NSRect(x: origin.x, y: origin.y - 36, width: bounds.width - outerPad * 2 - cardPad * 2, height: 22),
-             font: .monospacedDigitSystemFont(ofSize: 21, weight: .bold),
-             colour: .labelColor, alignment: .left)
-    }
-
-    private func drawSplitBar(total: Double, in rect: NSRect) {
-        guard let cg = NSGraphicsContext.current?.cgContext else { return }
-        let gap: CGFloat = 2
-        cg.saveGState()
-        NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6).addClip()
-        cg.clip(to: NSRect(x: rect.minX, y: rect.minY,
-                           width: rect.width * reveal, height: rect.height))
-        var x = rect.minX
-        for (i, slice) in slices.enumerated() {
-            let full = CGFloat(slice.value(metric) / total) * rect.width
-            let isLast = i == slices.count - 1
-            let w = isLast ? rect.maxX - x : max(full - gap, 1)
-            colour(i).setFill()
-            NSRect(x: x, y: rect.minY, width: w, height: rect.height).fill()
-            x += full
-        }
-        cg.restoreGState()
-    }
-
-    private func colour(_ i: Int) -> NSColor {
-        let base = chartPalette[i % chartPalette.count]
-        guard let hovered, hovered != i else { return base }
-        return base.withAlphaComponent(0.30)
-    }
-
-    private func drawDonut(total: Double, centre: CGPoint) {
-        guard let cg = NSGraphicsContext.current?.cgContext else { return }
-        let gap = 2.2 / donutRadius
-        cg.saveGState()
-        cg.setLineCap(.butt)
-
-        var start = CGFloat.pi / 2
-        let limit = CGFloat.pi * 2 * reveal
-        var travelled: CGFloat = 0
-        for (i, slice) in slices.enumerated() {
-            let sweep = CGFloat(slice.value(metric) / total) * .pi * 2
-            let remaining = limit - travelled
-            if remaining > 0 {
-                let drawn = max(min(sweep, remaining) - gap, gap)
-                let lifted = hovered == i
-                cg.setLineWidth(ringWidth + (lifted ? 5 : 0))
-                cg.setStrokeColor(colour(i).cgColor)
-                cg.addArc(center: centre, radius: donutRadius,
-                          startAngle: start - gap / 2, endAngle: start - gap / 2 - drawn,
-                          clockwise: true)
-                cg.strokePath()
-            }
-            travelled += sweep
-            start -= sweep
-        }
-        cg.restoreGState()
-    }
-
-    private func drawCentreLabel(total: Double, centre: CGPoint) {
-        let hoveredSlice = hovered.flatMap { slices.indices.contains($0) ? slices[$0] : nil }
-        let caption = hoveredSlice?.label
-            ?? (metric == .cost ? t("chart.estimated") : t("chart.total"))
-        let shown = hoveredSlice?.value(metric) ?? total
-        let value = metric == .tokens ? fmtTokens(Int(shown)) : fmtMoney(shown)
-        let inner = donutRadius - ringWidth / 2
-        draw(clipDisplay(caption, 18),
-             at: NSRect(x: centre.x - inner, y: centre.y + 6, width: inner * 2, height: 14),
-             font: .systemFont(ofSize: 11, weight: .medium), colour: .secondaryLabelColor, alignment: .center)
-        drawCentred(value, at: CGPoint(x: centre.x, y: centre.y - 11),
-                    font: .monospacedDigitSystemFont(ofSize: 21, weight: .bold),
-                    color: .labelColor)
-    }
-
-    private func drawLegendRow(_ slice: ChartDatum, index: Int, share: Double,
-                               relWidth: CGFloat, in row: NSRect) {
-        let isHovered = hovered == index
-        let baseCol = chartPalette[index % chartPalette.count]
-        // Proportional subtle tint bar echoing the main panel's model rows
-        let barW = max(18, row.width * relWidth)
-        let barAlpha: CGFloat = isHovered ? 0.18 : (hovered == nil ? 0.09 : 0.04)
-        baseCol.withAlphaComponent(barAlpha).setFill()
-        NSBezierPath(roundedRect: NSRect(x: row.minX, y: row.minY, width: barW, height: row.height),
-                     xRadius: 6, yRadius: 6).fill()
-        if isHovered {
-            baseCol.withAlphaComponent(0.35).setStroke()
-            let ring = NSBezierPath(roundedRect: row.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6)
-            ring.lineWidth = 0.75
-            ring.stroke()
-        }
-
-        let dot = NSRect(x: row.minX + 7, y: row.midY - 4, width: 8, height: 8)
-        colour(index).setFill()
-        NSBezierPath(ovalIn: dot).fill()
-
-        let dim = hovered != nil && !isHovered
-        let nameFont = NSFont.systemFont(ofSize: 12, weight: isHovered ? .semibold : .medium)
-        let numberFont = NSFont.monospacedDigitSystemFont(ofSize: 11.5,
-                                                          weight: isHovered ? .semibold : .regular)
-        let pctFont = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
-        let ink: NSColor = dim ? .tertiaryLabelColor : .labelColor
-        let subInk: NSColor = dim ? .tertiaryLabelColor : .secondaryLabelColor
-        let percentX = row.maxX - 48
-        let valueX = percentX - 72
-        let textY = row.midY - 8
-
-        draw(slice.label, at: NSRect(x: row.minX + 21, y: textY, width: valueX - row.minX - 25, height: 16),
-             font: nameFont, colour: ink, alignment: .left)
-        draw(fmt(slice), at: NSRect(x: valueX, y: textY, width: 68, height: 16),
-             font: numberFont, colour: subInk, alignment: .right)
-        draw(String(format: "%.1f%%", share * 100),
-             at: NSRect(x: percentX, y: textY, width: 42, height: 16),
-             font: pctFont, colour: ink, alignment: .right)
-    }
-
-    private func draw(_ s: String, at rect: NSRect, font: NSFont, colour: NSColor,
-                      alignment: NSTextAlignment) {
-        let style = NSMutableParagraphStyle()
-        style.alignment = alignment
-        style.lineBreakMode = .byTruncatingTail
-        NSAttributedString(string: s, attributes: [
-            .font: font, .foregroundColor: colour, .paragraphStyle: style,
-        ]).draw(in: rect)
-    }
-
-    private func drawCentred(_ s: String, at point: CGPoint, font: NSFont, color: NSColor) {
-        let text = NSAttributedString(string: s, attributes: [.font: font, .foregroundColor: color])
-        let size = text.size()
-        text.draw(at: NSPoint(x: point.x - size.width / 2, y: point.y - size.height / 2))
     }
 }
 
-/// Popover anchored to the status item showing per-model or per-tool breakdowns.
+struct LiquidGlassChartView: View {
+    @ObservedObject var store: LiquidGlassChartStore
+
+    private let donutDiameter: CGFloat = 166
+    private let ringWidth: CGFloat = 24
+
+    private var titleKey: String {
+        switch (store.scope, store.dimension) {
+        case (.today, .models): return "chart.titleToday"
+        case (.lifetime, .models): return "chart.titleLifetime"
+        case (.today, .clients): return "chart.titleTodayClients"
+        case (.lifetime, .clients): return "chart.titleLifetimeClients"
+        }
+    }
+
+    private func fmtValue(_ d: ChartDatum) -> String {
+        store.metric == .tokens ? fmtTokens(d.tokens) : fmtMoney(d.cost)
+    }
+
+    private func sliceColor(_ idx: Int) -> Color {
+        let base = LG.seriesColors[idx % LG.seriesColors.count]
+        guard let h = store.hovered, h != idx else { return base }
+        return base.opacity(0.28)
+    }
+
+    var body: some View {
+        let _ = store.languageVersion
+        let slices = store.slices
+        let total = slices.reduce(0.0) { $0 + $1.value(store.metric) }
+
+        LiquidGlassShell(aurora: .brandBlue, cornerRadius: LG.radius2XL) {
+            VStack(spacing: 10) {
+                headerBar
+
+                // Plot card (single-layer dark inset card, No Glass-on-Glass)
+                LGInsetCard(cornerRadius: LG.radiusMD,
+                            padding: EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12)) {
+                    if total <= 0 {
+                        Text(t("chart.noData"))
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundColor(LG.inkSecondary)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 110)
+                    } else if slices.count <= 2 {
+                        splitBarPlot(slices: slices, total: total)
+                    } else {
+                        donutPlot(slices: slices, total: total)
+                    }
+                }
+
+                // Legend card
+                LGInsetCard(cornerRadius: LG.radiusMD,
+                            padding: EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10)) {
+                    if total <= 0 {
+                        Text("—")
+                            .font(.system(size: 12))
+                            .foregroundColor(LG.inkTertiary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                    } else {
+                        let peak = max(1e-9, slices.map { $0.value(store.metric) }.max() ?? 1)
+                        VStack(spacing: 3) {
+                            ForEach(Array(slices.enumerated()), id: \.offset) { idx, slice in
+                                legendRow(slice: slice, index: idx,
+                                          share: slice.value(store.metric) / total,
+                                          relWidth: CGFloat(slice.value(store.metric) / peak))
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(14)
+        }
+        .frame(width: 404)
+        .environment(\.colorScheme, .dark)
+        .environment(\.lgReduceTransparency, store.reduceTransparency)
+        .environment(\.lgReduceMotion, store.reduceMotion)
+        .environment(\.lgIncreaseContrast, store.increaseContrast)
+        .environment(\.lgFeatherPreset, store.glassClarity)
+        .environment(\.lgGlassOpacity, store.glassOpacity)
+        .environment(\.lgGlassBlur, store.glassBlur)
+    }
+
+    private var headerBar: some View {
+        LGGlassGroup(spacing: 6) {
+            HStack(spacing: 6) {
+                if store.interactiveNav && store.canGoBack {
+                    LGCircularGlassIconButton(symbol: "chevron.left", helpText: t("panel.back")) {
+                        store.onBack?()
+                    }
+                }
+
+                if store.interactiveNav && store.canFetch {
+                    LGSegmentPills(
+                        labels: [t("chart.scopeToday"), t("chart.scopeLifetime")],
+                        selectedIndex: store.scope == .lifetime ? 1 : 0,
+                        compact: true
+                    ) { idx in
+                        store.onSelectScope?(idx == 1 ? .lifetime : .today)
+                    }
+                    LGSegmentPills(
+                        labels: [t("chart.dimModels"), t("chart.dimClients")],
+                        selectedIndex: store.dimension == .clients ? 1 : 0,
+                        compact: true
+                    ) { idx in
+                        store.onSelectDimension?(idx == 1 ? .clients : .models)
+                    }
+                } else {
+                    Text(t(titleKey))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(LG.inkPrimary)
+                        .lineLimit(1)
+                        .lgGlassTextShadow()
+                }
+
+                Spacer(minLength: 4)
+
+                LGSegmentPills(
+                    labels: [t("chart.tokens"), t("chart.cost")],
+                    selectedIndex: store.metric == .cost ? 1 : 0,
+                    compact: true
+                ) { idx in
+                    store.onSelectMetric?(idx == 1 ? .cost : .tokens)
+                }
+            }
+        }
+    }
+
+    private func splitBarPlot(slices: [ChartDatum], total: Double) -> some View {
+        let hoveredSlice = store.hovered.flatMap { slices.indices.contains($0) ? slices[$0] : nil }
+        let caption = hoveredSlice?.label
+            ?? (store.metric == .cost ? t("chart.estimated") : t("chart.total"))
+        let shown = hoveredSlice?.value(store.metric) ?? total
+        let value = store.metric == .tokens ? fmtTokens(Int(shown)) : fmtMoney(shown)
+
+        return VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(caption)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(LG.inkSecondary)
+                    .lineLimit(1)
+                Text(value)
+                    .font(.system(size: 22, weight: .bold).monospacedDigit())
+                    .foregroundColor(LG.inkPrimary)
+            }
+
+            GeometryReader { geo in
+                let totalW = geo.size.width * max(0.02, store.reveal)
+                HStack(spacing: 2) {
+                    ForEach(Array(slices.enumerated()), id: \.offset) { idx, slice in
+                        let frac = max(0.02, CGFloat(slice.value(store.metric) / total))
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(sliceColor(idx))
+                            .frame(width: max(4, (totalW - CGFloat(max(0, slices.count - 1)) * 2) * frac))
+                            .onHover { h in store.hovered = h ? idx : (store.hovered == idx ? nil : store.hovered) }
+                    }
+                }
+            }
+            .frame(height: 22)
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        }
+    }
+
+    private func donutPlot(slices: [ChartDatum], total: Double) -> some View {
+        let hoveredSlice = store.hovered.flatMap { slices.indices.contains($0) ? slices[$0] : nil }
+        let caption = hoveredSlice?.label
+            ?? (store.metric == .cost ? t("chart.estimated") : t("chart.total"))
+        let shown = hoveredSlice?.value(store.metric) ?? total
+        let value = store.metric == .tokens ? fmtTokens(Int(shown)) : fmtMoney(shown)
+
+        return ZStack {
+            Canvas { ctx, size in
+                let centre = CGPoint(x: size.width / 2, y: size.height / 2)
+                let radius = (min(size.width, size.height) - ringWidth - 8) / 2
+                let gap = 2.4 / Double(radius)
+                var startAngle = -Double.pi / 2
+                let limit = Double.pi * 2 * Double(store.reveal)
+                var travelled = 0.0
+
+                for (i, slice) in slices.enumerated() {
+                    let sweep = (slice.value(store.metric) / total) * Double.pi * 2
+                    let remaining = limit - travelled
+                    if remaining > 0 {
+                        let drawn = max(min(sweep, remaining) - gap, gap * 0.5)
+                        let lifted = store.hovered == i
+                        var path = Path()
+                        path.addArc(center: centre, radius: radius,
+                                    startAngle: .radians(startAngle + gap / 2),
+                                    endAngle: .radians(startAngle + gap / 2 + drawn),
+                                    clockwise: false)
+                        ctx.stroke(path, with: .color(sliceColor(i)),
+                                   style: StrokeStyle(lineWidth: ringWidth + (lifted ? 4.5 : 0),
+                                                      lineCap: .butt))
+                    }
+                    travelled += sweep
+                    startAngle += sweep
+                }
+            }
+            .frame(width: donutDiameter, height: donutDiameter)
+            .overlay(
+                DonutHoverOverlay(slices: slices, metric: store.metric, total: total,
+                                  diameter: donutDiameter, ringWidth: ringWidth) { idx in
+                    if store.hovered != idx { store.hovered = idx }
+                }
+            )
+
+            VStack(spacing: 2) {
+                Text(clipDisplay(caption, 16))
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(LG.inkSecondary)
+                    .lineLimit(1)
+                Text(value)
+                    .font(.system(size: 20, weight: .bold).monospacedDigit())
+                    .foregroundColor(LG.inkPrimary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: donutDiameter - ringWidth * 2 - 14)
+            .allowsHitTesting(false)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: donutDiameter + 6)
+    }
+
+    private func legendRow(slice: ChartDatum, index: Int, share: Double, relWidth: CGFloat) -> some View {
+        let isHovered = store.hovered == index
+        let dimmed = store.hovered != nil && !isHovered
+        let baseCol = LG.seriesColors[index % LG.seriesColors.count]
+        let rowShape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+
+        return ZStack(alignment: .leading) {
+            GeometryReader { geo in
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(baseCol.opacity(isHovered ? 0.22 : (dimmed ? 0.04 : 0.10)))
+                    .frame(width: max(18, geo.size.width * relWidth))
+            }
+
+            HStack(spacing: 7) {
+                Circle()
+                    .fill(sliceColor(index))
+                    .frame(width: 7, height: 7)
+                    .shadow(color: baseCol.opacity(isHovered ? 0.7 : 0.35), radius: 2.5)
+
+                Text(slice.label)
+                    .font(.system(size: 11.5, weight: isHovered ? .semibold : .medium))
+                    .foregroundColor(dimmed ? LG.inkTertiary : LG.inkPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
+                Spacer(minLength: 4)
+
+                Text(fmtValue(slice))
+                    .font(.system(size: 11, weight: isHovered ? .semibold : .regular).monospacedDigit())
+                    .foregroundColor(dimmed ? LG.inkTertiary : LG.inkSecondary)
+                    .lineLimit(1)
+
+                Text(String(format: "%.1f%%", share * 100))
+                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                    .foregroundColor(dimmed ? LG.inkTertiary : LG.inkPrimary)
+                    .frame(width: 42, alignment: .trailing)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+        }
+        .frame(height: 24)
+        .overlay(
+            rowShape.strokeBorder(isHovered ? baseCol.opacity(0.45) : .clear, lineWidth: 0.75)
+        )
+        .contentShape(rowShape)
+        .onHover { hovering in
+            if hovering { store.hovered = index }
+            else if store.hovered == index { store.hovered = nil }
+        }
+    }
+}
+
+/// Lightweight AppKit tracking overlay so hovering exact donut arcs works cleanly
+/// on macOS 13+ without requiring macOS 14-only `onContinuousHover` math issues.
+private struct DonutHoverOverlay: NSViewRepresentable {
+    let slices: [ChartDatum]
+    let metric: ChartMetric
+    let total: Double
+    let diameter: CGFloat
+    let ringWidth: CGFloat
+    let onHover: (Int?) -> Void
+
+    func makeNSView(context: Context) -> DonutTrackNSView {
+        let v = DonutTrackNSView()
+        updateNSView(v, context: context)
+        return v
+    }
+
+    func updateNSView(_ v: DonutTrackNSView, context: Context) {
+        v.slices = slices
+        v.metric = metric
+        v.total = total
+        v.ringWidth = ringWidth
+        v.onHover = onHover
+    }
+
+    final class DonutTrackNSView: NSView {
+        var slices: [ChartDatum] = []
+        var metric: ChartMetric = .tokens
+        var total: Double = 0
+        var ringWidth: CGFloat = 24
+        var onHover: ((Int?) -> Void)?
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            trackingAreas.forEach(removeTrackingArea)
+            addTrackingArea(NSTrackingArea(
+                rect: bounds,
+                options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
+                owner: self))
+        }
+
+        override func mouseMoved(with event: NSEvent) {
+            let p = convert(event.locationInWindow, from: nil)
+            let centre = CGPoint(x: bounds.midX, y: bounds.midY)
+            let radius = (min(bounds.width, bounds.height) - ringWidth - 8) / 2
+            let dx = p.x - centre.x, dy = p.y - centre.y
+            let r = hypot(dx, dy)
+            guard r >= radius - ringWidth / 2 - 6, r <= radius + ringWidth / 2 + 6, total > 0 else {
+                onHover?(nil)
+                return
+            }
+            // AppKit y points up, SwiftUI arc starts at 12 o'clock clockwise
+            var theta = Double.pi / 2 - atan2(Double(dy), Double(dx))
+            if theta < 0 { theta += Double.pi * 2 }
+            let frac = theta / (Double.pi * 2)
+            var acc = 0.0
+            for (i, s) in slices.enumerated() {
+                acc += s.value(metric) / total
+                if frac <= acc { onHover?(i); return }
+            }
+            onHover?(slices.indices.last)
+        }
+
+        override func mouseExited(with event: NSEvent) {
+            onHover?(nil)
+        }
+    }
+}
+
+// MARK: - Floating Liquid Glass Chart Popover
+
 final class ChartPopover: NSObject {
     static let shared = ChartPopover()
 
-    private let popover = NSPopover()
-    private let chart = ChartView()
-    private let heading = NSTextField(labelWithString: "")
-    private var backButton: PopoverBackButton!
-    private var scopeToggle: PillSegmentControl!
-    private var dimToggle: PillSegmentControl!
-    private var toggle: PillSegmentControl!
-    private var headingLeading: NSLayoutConstraint!
-    private var chartHeight: NSLayoutConstraint!
-    private var scope: ChartScope = .today
-    private var dimension: ChartDimension = .models
-    private var data: [ChartDatum] = []
-    private var metric: ChartMetric = .tokens
+    private let store = LiquidGlassChartStore()
+    private var window: FloatingGlassWindow?
+    private var hostingView: NSHostingView<LiquidGlassChartView>?
+    private weak var lastAnchor: NSView?
+    private var keyMonitor: Any?
     private var built = false
 
     var onFetchData: ((ChartScope, ChartDimension) -> [ChartDatum])?
     var onBack: (() -> Void)?
 
-    private let width: CGFloat = 396
-    private let headerHeight: CGFloat = 46
+    private let width: CGFloat = 404
 
     func show(scope: ChartScope, dimension: ChartDimension = .models,
               data: [ChartDatum], from anchor: NSView?,
               interactiveNav: Bool = false) {
         guard let anchor else { return }
-        self.scope = scope
-        self.dimension = dimension
-        self.data = data
+        lastAnchor = anchor
         build()
-        setNavVisible(interactiveNav)
-        localise()
-        reload()
+        store.syncAccessibility()
+        store.scope = scope
+        store.dimension = dimension
+        store.rawData = data
+        store.hovered = nil
+        store.interactiveNav = interactiveNav
+        store.canFetch = onFetchData != nil
+        store.canGoBack = onBack != nil
+        store.languageVersion += 1
+
         NSApp.activate(ignoringOtherApps: true)
-        popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxY)
-        chart.animateIn()
+        resizeWindow()
+        window?.makeKeyAndOrderFront(nil)
+        window?.installOutsideClickDismiss()
+        store.animateIn()
+        installKeyMonitor()
+        DispatchQueue.main.async { [weak self] in self?.resizeWindow() }
     }
 
     func update(scope: ChartScope, dimension: ChartDimension = .models, data: [ChartDatum]) {
-        guard popover.isShown, self.scope == scope, self.dimension == dimension else { return }
-        self.data = data
-        reload()
+        guard window?.isVisible == true, store.scope == scope, store.dimension == dimension else { return }
+        store.rawData = data
+        resizeWindow()
+        DispatchQueue.main.async { [weak self] in self?.resizeWindow() }
     }
 
     func refreshLanguage() {
         guard built else { return }
-        localise()
-        reload()
+        store.languageVersion += 1
+        resizeWindow()
     }
 
-    private func setNavVisible(_ visible: Bool) {
-        backButton.isHidden = !visible || onBack == nil
-        let showInteractive = visible && onFetchData != nil
-        scopeToggle.isHidden = !showInteractive
-        dimToggle.isHidden = !showInteractive
-        heading.isHidden = showInteractive
-        headingLeading.constant = backButton.isHidden ? 16 : 44
+    func close() {
+        guard window?.isVisible == true else { return }
+        removeKeyMonitor()
+        window?.removeOutsideClickDismiss()
+        window?.orderOut(nil)
     }
 
     private func build() {
         guard !built else { return }
         built = true
-
-        let back = PopoverBackButton()
-        back.translatesAutoresizingMaskIntoConstraints = false
-        back.isHidden = true
-        back.onClick = { [weak self] in
-            self?.popover.performClose(nil)
+        store.onSelectScope = { [weak self] next in
+            guard let self, next != self.store.scope else { return }
+            self.store.scope = next
+            self.store.hovered = nil
+            if let fetched = self.onFetchData?(next, self.store.dimension) {
+                self.store.rawData = fetched
+            }
+            self.store.animateIn()
+            self.resizeWindow()
+            DispatchQueue.main.async { self.resizeWindow() }
+        }
+        store.onSelectDimension = { [weak self] next in
+            guard let self, next != self.store.dimension else { return }
+            self.store.dimension = next
+            self.store.hovered = nil
+            if let fetched = self.onFetchData?(self.store.scope, next) {
+                self.store.rawData = fetched
+            }
+            self.store.animateIn()
+            self.resizeWindow()
+            DispatchQueue.main.async { self.resizeWindow() }
+        }
+        store.onSelectMetric = { [weak self] next in
+            guard let self, next != self.store.metric else { return }
+            self.store.metric = next
+            self.store.hovered = nil
+            self.store.animateIn()
+            self.resizeWindow()
+            DispatchQueue.main.async { self.resizeWindow() }
+        }
+        store.onBack = { [weak self] in
+            self?.close()
             self?.onBack?()
         }
-        self.backButton = back
 
-        heading.font = .systemFont(ofSize: 12.5, weight: .semibold)
-        heading.textColor = .labelColor
-        heading.translatesAutoresizingMaskIntoConstraints = false
+        let hosting = NSHostingView(rootView: LiquidGlassChartView(store: store))
+        hosting.translatesAutoresizingMaskIntoConstraints = false
+        hostingView = hosting
 
-        let scopeToggle = PillSegmentControl()
-        scopeToggle.translatesAutoresizingMaskIntoConstraints = false
-        scopeToggle.isHidden = true
-        scopeToggle.onChange = { [weak self] idx in
-            guard let self else { return }
-            let next: ChartScope = idx == 1 ? .lifetime : .today
-            guard next != self.scope else { return }
-            self.scope = next
-            if let fetched = self.onFetchData?(self.scope, self.dimension) { self.data = fetched }
-            self.localise()
-            self.reload()
-            self.chart.animateIn()
-        }
-        self.scopeToggle = scopeToggle
-
-        let dimToggle = PillSegmentControl()
-        dimToggle.translatesAutoresizingMaskIntoConstraints = false
-        dimToggle.isHidden = true
-        dimToggle.onChange = { [weak self] idx in
-            guard let self else { return }
-            let next: ChartDimension = idx == 1 ? .clients : .models
-            guard next != self.dimension else { return }
-            self.dimension = next
-            if let fetched = self.onFetchData?(self.scope, self.dimension) { self.data = fetched }
-            self.localise()
-            self.reload()
-            self.chart.animateIn()
-        }
-        self.dimToggle = dimToggle
-
-        let toggle = PillSegmentControl()
-        toggle.translatesAutoresizingMaskIntoConstraints = false
-        toggle.onChange = { [weak self] idx in
-            guard let self else { return }
-            self.metric = idx == 1 ? .cost : .tokens
-            self.reload()
-            self.chart.animateIn()
-        }
-        self.toggle = toggle
-
-        chart.translatesAutoresizingMaskIntoConstraints = false
-        chartHeight = chart.heightAnchor.constraint(equalToConstant: 320)
-
-        let content = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 366))
-        content.addSubview(back)
-        content.addSubview(heading)
-        content.addSubview(scopeToggle)
-        content.addSubview(dimToggle)
-        content.addSubview(toggle)
-        content.addSubview(chart)
-        headingLeading = heading.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16)
-        NSLayoutConstraint.activate([
-            back.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 14),
-            back.centerYAnchor.constraint(equalTo: toggle.centerYAnchor),
-            back.widthAnchor.constraint(equalToConstant: 24),
-            back.heightAnchor.constraint(equalToConstant: 24),
-            headingLeading,
-            heading.centerYAnchor.constraint(equalTo: toggle.centerYAnchor),
-            scopeToggle.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
-            scopeToggle.centerYAnchor.constraint(equalTo: toggle.centerYAnchor),
-            dimToggle.leadingAnchor.constraint(equalTo: scopeToggle.trailingAnchor, constant: 6),
-            dimToggle.centerYAnchor.constraint(equalTo: toggle.centerYAnchor),
-            toggle.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -14),
-            toggle.topAnchor.constraint(equalTo: content.topAnchor, constant: 12),
-            chart.topAnchor.constraint(equalTo: toggle.bottomAnchor, constant: 4),
-            chart.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            chart.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            chartHeight,
-        ])
-
-        let vc = NSViewController()
-        vc.view = content
-        popover.contentViewController = vc
-        popover.behavior = .transient
-        popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let win = FloatingGlassWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 380))
+        win.appearance = NSAppearance(named: .darkAqua)
+        win.contentView = hosting
+        win.onDismiss = { [weak self] in self?.close() }
+        window = win
     }
 
-    private func localise() {
-        toggle.labels = [t("chart.tokens"), t("chart.cost")]
-        toggle.selectedIndex = metric == .cost ? 1 : 0
-        scopeToggle.labels = [t("chart.scopeToday"), t("chart.scopeLifetime")]
-        scopeToggle.selectedIndex = scope == .lifetime ? 1 : 0
-        dimToggle.labels = [t("chart.dimModels"), t("chart.dimClients")]
-        dimToggle.selectedIndex = dimension == .clients ? 1 : 0
-        let titleKey: String
-        switch (scope, dimension) {
-        case (.today, .models): titleKey = "chart.titleToday"
-        case (.lifetime, .models): titleKey = "chart.titleLifetime"
-        case (.today, .clients): titleKey = "chart.titleTodayClients"
-        case (.lifetime, .clients): titleKey = "chart.titleLifetimeClients"
+    private func resizeWindow() {
+        guard let win = window, let hosting = hostingView else { return }
+        hosting.layoutSubtreeIfNeeded()
+        let fit = hosting.fittingSize
+        let size = NSSize(width: width, height: max(220, ceil(fit.height)))
+        if let anchor = lastAnchor {
+            win.position(below: anchor, size: size)
+        } else {
+            let oldTop = win.frame.maxY
+            win.setFrame(NSRect(x: win.frame.minX, y: oldTop - size.height,
+                                width: size.width, height: size.height), display: true)
         }
-        heading.stringValue = t(titleKey)
+        hosting.frame = NSRect(origin: .zero, size: size)
     }
 
-    private func reload() {
-        chart.metric = metric
-        chart.slices = chartSlices(data, metric: metric)
-        chartHeight.constant = chart.fittingHeight
-        popover.contentSize = NSSize(width: width, height: headerHeight + chart.fittingHeight)
+    private func installKeyMonitor() {
+        removeKeyMonitor()
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, self.window?.isVisible == true else { return event }
+            if event.keyCode == 53 {
+                self.close()
+                return nil
+            }
+            return event
+        }
+    }
+
+    private func removeKeyMonitor() {
+        if let m = keyMonitor {
+            NSEvent.removeMonitor(m)
+            keyMonitor = nil
+        }
     }
 
     func snapshot(scope: ChartScope, data: [ChartDatum], metric: ChartMetric,
                   dark: Bool = false, hover: Int? = nil, reveal: CGFloat = 1) -> Data? {
-        self.scope = scope
-        self.dimension = .models
-        self.data = data
-        self.metric = metric
-        build()
-        setNavVisible(false)
-        localise()
-        toggle.selectedIndex = metric == .cost ? 1 : 0
-        reload()
-        chart.setHoverForSnapshot(hover)
-        chart.setRevealForSnapshot(reveal)
-        guard let view = popover.contentViewController?.view else { return nil }
-        let size = NSSize(width: width, height: headerHeight + chart.fittingHeight)
-
-        let host = NSWindow(contentRect: NSRect(origin: .zero, size: size),
-                            styleMask: [.borderless], backing: .buffered, defer: false)
-        host.isReleasedWhenClosed = false
-        host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        host.contentView = view
-        view.frame = NSRect(origin: .zero, size: size)
-        view.wantsLayer = true
-        view.layer?.backgroundColor = colorFrom(hex: dark ? "202324" : "eff3f3").cgColor
-        view.layoutSubtreeIfNeeded()
-        view.display()
-
-        let scale: CGFloat = 2
-        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil,
-                                         pixelsWide: Int(ceil(view.bounds.width * scale)),
-                                         pixelsHigh: Int(ceil(view.bounds.height * scale)),
-                                         bitsPerSample: 8, samplesPerPixel: 4,
-                                         hasAlpha: true, isPlanar: false,
-                                         colorSpaceName: .deviceRGB,
-                                         bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
-        rep.size = view.bounds.size
-        view.cacheDisplay(in: view.bounds, to: rep)
-        view.layer?.backgroundColor = nil
-        host.contentView = nil
-        popover.contentViewController?.view = view
-        return rep.representation(using: .png, properties: [:])
+        let snapStore = LiquidGlassChartStore()
+        snapStore.scope = scope
+        snapStore.dimension = .models
+        snapStore.metric = metric
+        snapStore.rawData = data
+        snapStore.hovered = hover
+        snapStore.reveal = min(max(reveal, 0), 1)
+        snapStore.interactiveNav = false
+        snapStore.reduceTransparency = false
+        snapStore.reduceMotion = true
+        snapStore.increaseContrast = false
+        return renderSwiftUISnapshot(LiquidGlassChartView(store: snapStore), width: width, dark: dark)
     }
 }

@@ -6,6 +6,7 @@
 // hit-testing, so `--panel-png` renders exactly what the popover shows.
 
 import AppKit
+import SwiftUI
 
 enum PanelAction: Equatable {
     case profile
@@ -23,6 +24,9 @@ enum PanelAction: Equatable {
     case editBudget
     case toggleCompact
     case setRefreshInterval(Int)
+    case setGlassClarity(String)
+    case setGlassOpacity(Double)
+    case toggleGlassBlur
     case toggleGlobalHotkey
     case copyServeStart
     case cliUpdate
@@ -54,6 +58,9 @@ extension PanelAction: CustomStringConvertible {
         case .editBudget: return "edit-budget"
         case .toggleCompact: return "compact-mode"
         case .setRefreshInterval(let s): return "refresh-interval(\(s))"
+        case .setGlassClarity(let p): return "glass-clarity(\(p))"
+        case .setGlassOpacity(let v): return "glass-opacity(\(Int((v * 100).rounded())))"
+        case .toggleGlassBlur: return "glass-blur"
         case .toggleGlobalHotkey: return "global-hotkey"
         case .copyServeStart: return "copy-serve-start"
         case .cliUpdate: return "cli-update"
@@ -113,6 +120,9 @@ struct PanelData {
     /// Active menu bar readout components, in display order (empty = icon-only mode).
     var menuBarItems: [String] = ["tokens", "rank"]
     var compactMode = false
+    var glassClarity: String = "balanced"
+    var glassOpacity: Double = 0.60
+    var glassBlur: Bool = true
     var refreshIntervalSeconds: Int = 300
     var globalHotkeyEnabled = false
     /// Local `tokens` CLI version, optional newer upstream version, and serve status.
@@ -217,6 +227,9 @@ extension PanelData {
         dailyBudget = config.dailyCostBudget
         menuBarItems = config.menuBarItems
         compactMode = config.compactMode
+        glassClarity = config.glassClarity
+        glassOpacity = config.glassOpacity
+        glassBlur = config.glassBlur
         refreshIntervalSeconds = Int(config.apiRefreshSeconds.rounded())
         globalHotkeyEnabled = config.globalHotkey
         activeDays = server?.activeDays ?? 0
@@ -2064,14 +2077,16 @@ final class PanelContainer: NSView {
     }
 }
 
-/// Hosts the panel in a popover anchored to the status item, so the dropdown
-/// still reads as part of the menu bar.
+/// Hosts the Liquid Glass panel in a transparent borderless floating window
+/// anchored below the status item (Duoasa/Liquid-Glass-Design-Spec §6.1: native
+/// SwiftUI `.glassEffect(.clear)` without an opaque NSPopover backing).
 final class DropdownPanel: NSObject {
     static let shared = DropdownPanel()
 
-    private let popover = NSPopover()
-    private let view = PanelContainer(
-        frame: NSRect(x: 0, y: 0, width: PanelView.width, height: 200))
+    private let store = PanelStore()
+    private var window: FloatingGlassWindow?
+    private var hostingView: NSHostingView<LiquidGlassPanelRootView>?
+    private weak var lastAnchor: NSView?
     private var built = false
     private var closedAt: Date?
     private var keyMonitor: Any?
@@ -2080,8 +2095,8 @@ final class DropdownPanel: NSObject {
     private var current = PanelData()
 
     var onAction: ((PanelAction) -> Void)?
-    var isShown: Bool { popover.isShown }
-    /// A click on the status item dismisses the transient popover before the
+    var isShown: Bool { window?.isVisible ?? false }
+    /// A click on the status item dismisses the floating window before the
     /// action runs, so "still closing" counts as open — otherwise the click that
     /// closes the panel would immediately reopen it.
     var justClosed: Bool { closedAt.map { Date().timeIntervalSince($0) < 0.3 } ?? false }
@@ -2090,7 +2105,7 @@ final class DropdownPanel: NSObject {
         guard !built else { return }
         built = true
         // Paging is the panel's own business: the controller only hears the verbs.
-        view.onAction = { [weak self] action in
+        store.onAction = { [weak self] action in
             guard let self else { return }
             switch action {
             case .menuPage: self.turn(to: .menu)
@@ -2098,62 +2113,84 @@ final class DropdownPanel: NSObject {
             default: self.onAction?(action)
             }
         }
-        let vc = NSViewController()
-        vc.view = view
-        popover.contentViewController = vc
-        popover.behavior = .transient
-        popover.animates = false
-        popover.delegate = self
+        let root = LiquidGlassPanelRootView(store: store)
+        let hosting = NSHostingView(rootView: root)
+        hosting.translatesAutoresizingMaskIntoConstraints = false
+        hostingView = hosting
+
+        let win = FloatingGlassWindow(
+            contentRect: NSRect(x: 0, y: 0, width: PanelView.width, height: 520))
+        win.appearance = NSAppearance(named: .darkAqua)
+        win.contentView = hosting
+        win.onDismiss = { [weak self] in self?.close() }
+        window = win
     }
 
-    /// Turns to a page and resizes the popover to it, since the two pages are
-    /// different heights. Internal so `--panel-probe` can turn the page on a live
-    /// popover — resizing a shown popover is the part a static render cannot show.
+    private func resizeWindow() {
+        guard let win = window, let hosting = hostingView else { return }
+        hosting.layoutSubtreeIfNeeded()
+        let fit = hosting.fittingSize
+        let screenMaxH = ((lastAnchor?.window?.screen ?? NSScreen.main)?.visibleFrame.height ?? 900) - 24
+        let targetH = max(200, min(screenMaxH, ceil(fit.height)))
+        let size = NSSize(width: PanelView.width, height: targetH)
+        if let anchor = lastAnchor {
+            win.position(below: anchor, size: size)
+        } else {
+            let oldTop = win.frame.maxY
+            win.setFrame(NSRect(x: win.frame.minX, y: oldTop - size.height,
+                                width: size.width, height: size.height), display: true)
+        }
+        hosting.frame = NSRect(origin: .zero, size: size)
+    }
+
+    /// Turns to a page and resizes the floating window to fit its content.
     func turn(to page: PanelPage) {
-        view.page = page
+        store.page = page
         apply(current)
-        if page == .main { view.main.animateAvgIn() }
+        if page == .main { store.animateAvgIn() }
     }
 
     /// A transient notice inside the panel, if it is open. No-op when closed —
     /// the caller shows the menu-bar chip instead for that case.
     func flashNotice(_ message: String, kind: PanelNotice) {
-        guard popover.isShown else { return }
-        view.flashNotice(message, kind: kind)
+        guard isShown else { return }
+        store.flashNotice(message, kind: kind)
     }
 
     private func apply(_ data: PanelData) {
         current = data
-        view.data = data
-        let size = NSSize(width: PanelView.width, height: view.fittingHeight)
-        // Only position the view ourselves when the popover is not holding it.
-        // While shown, the popover insets the content view inside its frame (13 pt
-        // for the border and arrow); assigning `frame` here would move the content
-        // back to the frame's corner, and the panel would sit visibly off-centre
-        // from the next refresh onwards. Resizing goes through `contentSize`.
-        if view.window == nil {
-            view.frame = NSRect(origin: .zero, size: size)
+        LGPreferences.glassClarity = data.glassClarity
+        LGPreferences.glassOpacity = data.glassOpacity
+        LGPreferences.glassBlur = data.glassBlur
+        store.data = data
+        resizeWindow()
+        DispatchQueue.main.async { [weak self] in
+            self?.resizeWindow()
         }
-        if popover.contentSize != size { popover.contentSize = size }
-        view.layoutSubtreeIfNeeded()
     }
 
     func show(_ data: PanelData, from anchor: NSView?) {
         guard let anchor else { return }
+        lastAnchor = anchor
         build()
+        store.syncAccessibility()
         // Opening always lands on the numbers, whatever page it closed on.
-        view.page = .main
+        store.page = .main
+        store.hoveredDay = nil
+        store.hoveredHint = nil
         apply(data)
         NSApp.activate(ignoringOtherApps: true)
-        popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxY)
-        view.main.animateAvgIn()
+        resizeWindow()
+        window?.makeKeyAndOrderFront(nil)
+        window?.installOutsideClickDismiss()
+        store.animateAvgIn()
         installKeyMonitor()
     }
 
     private func installKeyMonitor() {
         removeKeyMonitor()
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, self.popover.isShown else { return event }
+            guard let self, self.isShown else { return event }
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             // Escape closes the panel.
             if event.keyCode == 53 {
@@ -2161,7 +2198,7 @@ final class DropdownPanel: NSObject {
                 return nil
             }
             // Tab flips Today / All-time board on the main page.
-            if event.keyCode == 48 && flags.isEmpty && self.view.page == .main {
+            if event.keyCode == 48 && flags.isEmpty && self.store.page == .main {
                 let next: RankMode = self.current.primaryMode == .today ? .allTime : .today
                 self.onAction?(.setRank(next))
                 return nil
@@ -2175,7 +2212,7 @@ final class DropdownPanel: NSObject {
                     self.onAction?(.submit)
                     return nil
                 case ",":
-                    self.turn(to: self.view.page == .main ? .menu : .main)
+                    self.turn(to: self.store.page == .main ? .menu : .main)
                     return nil
                 default:
                     break
@@ -2195,40 +2232,36 @@ final class DropdownPanel: NSObject {
     /// Refreshes in place; a refresh landing while the panel is open should move
     /// the numbers, not close it.
     func update(_ data: PanelData) {
-        guard popover.isShown else { return }
+        guard isShown else { return }
         apply(data)
     }
 
     func close() {
-        guard popover.isShown else { return }
-        popover.performClose(nil)
+        guard isShown else { return }
+        closedAt = Date()
+        removeKeyMonitor()
+        window?.removeOutsideClickDismiss()
+        window?.orderOut(nil)
     }
 
-    /// Live geometry, for `--panel-probe`: what the popover actually hands the
-    /// view can differ from the size asked for, which is how the content ends up
-    /// off-centre.
+    /// Live geometry, for `--panel-probe`.
     func probe() -> String {
-        var lines = ["contentSize \(popover.contentSize)",
-                     "view.frame  \(view.frame)",
-                     "view.bounds \(view.bounds)"]
-        var node: NSView? = view.superview
-        var depth = 1
-        while let v = node {
-            lines.append("super[\(depth)] \(type(of: v))  \(v.frame)")
-            node = v.superview
-            depth += 1
+        var lines: [String] = []
+        if let h = hostingView {
+            lines.append("fittingSize \(h.fittingSize)")
+            lines.append("view.frame  \(h.frame)")
+            lines.append("view.bounds \(h.bounds)")
         }
-        if let w = view.window {
-            lines.append("window \(w.frame)  \(type(of: w))")
+        if let w = window {
+            lines.append("window \(w.frame)  \(type(of: w))  opaque=\(w.isOpaque)")
         }
         return lines.joined(separator: "\n  ")
     }
 
-    /// Captures the popover window itself, material and all — our own window, so
-    /// no screen-recording prompt is involved.
+    /// Captures the floating glass window itself, material and all.
     func captureWindow(to path: String) -> String {
-        guard let window = view.window else { return "capture failed: no window" }
-        let id = CGWindowID(window.windowNumber)
+        guard let win = window else { return "capture failed: no window" }
+        let id = CGWindowID(win.windowNumber)
         guard let image = CGWindowListCreateImage(
             .null, .optionIncludingWindow, id, [.boundsIgnoreFraming, .bestResolution])
         else { return "capture failed: no image" }
@@ -2240,67 +2273,30 @@ final class DropdownPanel: NSObject {
         return "wrote \(path) (\(image.width)×\(image.height))"
     }
 
-    /// One line per clickable region, in hit order.
+    /// Diagnostic action map for `--panel-png`.
     func hitMap(_ data: PanelData, page: PanelPage = .main) -> [String] {
-        build()
-        view.main.stopAvgAnimation()
-        view.page = page
-        apply(data)
-        return view.hitMap().map { rect, action in
+        let container = PanelContainer(frame: NSRect(x: 0, y: 0, width: PanelView.width, height: 200))
+        container.page = page
+        container.data = data
+        return container.hitMap().map { rect, action in
             padDisplay("\(action)", 16)
                 + String(format: "x %3.0f  y %4.0f  %3.0f×%.0f",
                          rect.minX, rect.minY, rect.width, rect.height)
         }
     }
 
-    /// Offscreen render for `--panel-png`, the same hosting trick the chart and
-    /// contributions popovers use.
+    /// Offscreen 2× render of the SwiftUI Liquid Glass panel for `--panel-png`.
     func snapshot(_ data: PanelData, dark: Bool = false, page: PanelPage = .main,
                   hoverDay: Int? = nil, hoverHit: Int? = nil) -> Data? {
-        build()
-        view.main.stopAvgAnimation()
-        view.page = page
-        apply(data)
-        view.setHoverForSnapshot(hit: hoverHit, day: hoverDay)
-        let size = view.frame.size
-        let host = NSWindow(contentRect: NSRect(origin: .zero, size: size),
-                            styleMask: [.borderless], backing: .buffered, defer: false)
-        host.isReleasedWhenClosed = false
-        host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        host.contentView = view
-        view.frame = NSRect(origin: .zero, size: size)
-        // The popover supplies its own material at runtime; stand in the surface
-        // the palette was validated against so the PNG is not transparent.
-        view.wantsLayer = true
-        view.layer?.backgroundColor = colorFrom(hex: dark ? "2a2a2a" : "ececec").cgColor
-        view.layoutSubtreeIfNeeded()
-        view.display()
-
-        // Use a 2x backing bitmap, retaining the original point-size layout.
-        // This renders the actual native view rather than enlarging a 1x image.
-        let scale: CGFloat = 2
-        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil,
-                                         pixelsWide: Int(ceil(view.bounds.width * scale)),
-                                         pixelsHigh: Int(ceil(view.bounds.height * scale)),
-                                         bitsPerSample: 8, samplesPerPixel: 4,
-                                         hasAlpha: true, isPlanar: false,
-                                         colorSpaceName: .deviceRGB,
-                                         bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
-        rep.size = view.bounds.size
-        view.cacheDisplay(in: view.bounds, to: rep)
-        view.layer?.backgroundColor = nil
-        host.contentView = nil // hand the view back to the popover
-        popover.contentViewController?.view = view
-        view.setHoverForSnapshot(hit: nil, day: nil)
-        return rep.representation(using: .png, properties: [:])
-    }
-}
-
-extension DropdownPanel: NSPopoverDelegate {
-    func popoverDidClose(_ notification: Notification) {
-        closedAt = Date()
-        removeKeyMonitor()
-        view.main.stopAvgAnimation()
+        let snapStore = PanelStore()
+        snapStore.data = data
+        snapStore.page = page
+        snapStore.reduceTransparency = false
+        snapStore.reduceMotion = true
+        snapStore.increaseContrast = false
+        snapStore.setStaticForSnapshot(hoverDay: hoverDay)
+        let root = LiquidGlassPanelRootView(store: snapStore)
+        return renderSwiftUISnapshot(root, width: PanelView.width, dark: dark)
     }
 }
 
